@@ -51,3 +51,9 @@ clang++ -std=c++17 -fobjc-arc Tests/usage.mm -framework Foundation -framework Se
 Optional checks on a Mac with ChatGPT installed use `CHECK_CLI_SIGNATURE=1 .build/usage-test` to validate the CLI signature or `CHECK_LIVE_USAGE=1 .build/usage-test` to fetch current percentages with a signed-in account.
 
 For a live UI check, compare the weekly number to Settings → Usage. Verify that the second field appears on activation, populates at the next successful refresh, and clears on mute. Check that the gray dot still shows the weekly number. Verify that **Refresh Usage** updates the timestamp without changing microphone state.
+
+## Auto-mute checks for version 1.5
+
+The offline clock tests in `Tests/run.sh` cover the five-minute threshold, speech resets and missing or delayed frames. To exercise the Apple classifier as well, pass a 16 kHz mono speech WAV to `.build/speech-test` after compiling it. The classifier check feeds 305 seconds of generated silence, the supplied speech and three seconds of silence. Neither test opens the microphone.
+
+For a live check, enable auto-mute on a quiet, unlocked Mac with the same input selected in both apps. Start Skydive and verify that speech resets the countdown near expiry. Leave the room quiet for five minutes and check for a gray dot and a return to wake-word detection. A missing mute control or unconfirmed action must leave the actual microphone state visible. Disable auto-mute and confirm the countdown stops. Live testing uses account allowance.

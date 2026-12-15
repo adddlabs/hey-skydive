@@ -4,6 +4,7 @@
 #import <CoreAudio/CoreAudio.h>
 #import "Listener.h"
 #import "Usage.h"
+#import "SpeechMonitor.h"
 #import "VoiceControl.h"
 #import <ApplicationServices/ApplicationServices.h>
 #include "Detector.hpp"
@@ -81,6 +82,7 @@ static void askForAccessibility() {
     BOOL _diagnostics, _testOnce;
     double _testDeadline;
     double _lastTrigger, _started;
+    double _muteSent, _retrySpeechAt;
     BOOL _locked, _asleep, _inactive, _askedMic, _askedAccessibility;
 }
 
@@ -166,8 +168,8 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     BOOL listening = _displayed == MicState::active && _usage.active;
     if (listening) {
         if (_usage.drop < 0) session = @"  ·  —";
-        else if (!_usage.drop) session = @"  ·  0 pp";
-        else session = [NSString stringWithFormat:@"  ·  −%d pp",_usage.drop];
+        else if (!_usage.drop) session = @"  ·  0%";
+        else session = [NSString stringWithFormat:@"  ·  −%d%%",_usage.drop];
     }
     NSString *title = [remaining stringByAppendingString:session];
     NSFont *font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
@@ -184,8 +186,7 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     _shortLine.title = windowLabel(@"5 hours",_usage.sample.fiveHours);
     _sessionLine.hidden = !listening;
     _sessionLine.title = _usage.drop < 0 ? @"This session  ·  Waiting for readings" :
-        [NSString stringWithFormat:@"This session  ·  %d percentage point%@ used across account",
-            _usage.drop, _usage.drop == 1 ? @"" : @"s"];
+        [NSString stringWithFormat:@"This session  ·  %d%% of weekly allowance used across account",_usage.drop];
     _updatedLine.title = [@"Last successful refresh  ·  " stringByAppendingString:timeLabel(_usage.lastSuccess)];
     _refreshLine.title = _usage.busy ? @"Refreshing…" : @"Refresh Usage";
     _refreshLine.enabled = !_usage.busy && !_usage.suspended;
@@ -234,7 +235,7 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     NSString *description = [NSString stringWithFormat:@"%@ • %@", _voiceStatus, _status ?: @"Starting…"];
     description = [description stringByAppendingFormat:@" • %@",windowLabel(@"Weekly",_usage.sample.week)];
     if (_displayed == MicState::active && _usage.active && _usage.drop >= 0)
-        description = [description stringByAppendingFormat:@" • Session change across account: %d percentage points",_usage.drop];
+        description = [description stringByAppendingFormat:@" • Session usage across account: %d%%",_usage.drop];
     _voiceLine.title = _voiceStatus;
     _helperLine.title = _status ?: @"Starting…";
     _icon.button.toolTip = description;
@@ -290,6 +291,48 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     [self show:message listening:NO];
 }
 
+- (void)monitorSilence {
+    if (_muteSent) {
+        return [self idle:now() - _muteSent < 5 ? @"Checking auto-mute…" : @"Auto-mute unconfirmed • Check Skydive"];
+    }
+    AVCaptureDevice *device = selectedMic(lidClosed());
+    if (!device) return [self idle:@"Auto-mute unavailable • Check microphone"];
+    if (_listener && (!_listener.monitoringSpeech || ![_listener.device.uniqueID isEqual:device.uniqueID]))
+        [self stop];
+    if (!_listener) {
+        if (now() < _retrySpeechAt) return [self show:@"Speech monitor unavailable • Retrying…" listening:NO];
+        _started = now();
+        Listener *monitor = [[Listener alloc] initForSpeechWithDevice:device];
+        _listener = monitor;
+        dispatch_async(_sessions, ^{ [monitor start]; });
+    }
+    Listener *source = _listener;
+    double quiet = source.quietSeconds;
+    if (source.error || (quiet < 0 && now() - _started > 8)) {
+        _retrySpeechAt = now() + 5;
+        return [self idle:@"Speech monitor unavailable • Retrying…"];
+    }
+    if (quiet < 0) return [self show:@"Starting speech monitor…" listening:NO];
+    int remaining = (int)ceil(SpeechClock::timeout - quiet);
+    if (remaining > 0) {
+        return [self show:[NSString stringWithFormat:@"Wake word paused • Auto-mute in %d:%02d",
+                           remaining / 60, remaining % 60] listening:NO];
+    }
+    BOOL submitted = [_voice muteWhile:^BOOL{
+        return self->_listener == source && !self->_asleep && !self->_locked && !self->_inactive &&
+            [prefs() boolForKey:@"AutoMute"] && ![prefs() boolForKey:@"Paused"] &&
+            unlockedConsole() && chatOpen() && AXIsProcessTrusted() &&
+            [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] == AVAuthorizationStatusAuthorized &&
+            source.quietSeconds >= SpeechClock::timeout;
+    }];
+    if (submitted) {
+        _muteSent = now();
+        [self idle:@"Checking auto-mute…"];
+    } else {
+        [self show:@"Auto-mute waiting for a safe mute control" listening:NO];
+    }
+}
+
 - (void)refresh {
     if (_locked || _asleep || _inactive || !unlockedConsole()) {
         [self indicate:MicState::unknown];
@@ -303,7 +346,10 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     MicState state = [_voice readState];
     [self indicate:_voice.indicator];
     [self pollUsage:NO];
-    if (paused) return [self show:@"Wake word paused" listening:NO];
+    if (_muteSent && _displayed == MicState::idle) {
+        _muteSent = 0;
+    }
+    if (paused) return [self show:@"Helper paused" listening:NO];
     if (!chatOpen()) return [self idle:@"Waiting for ChatGPT"];
     AVAuthorizationStatus mic = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
     if (mic != AVAuthorizationStatusAuthorized) {
@@ -328,10 +374,14 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     if (_diagnostics && ![_voice.diagnostic isEqualToString:[prefs() stringForKey:@"VoiceCheck"]])
         [prefs() setObject:_voice.diagnostic forKey:@"VoiceCheck"];
     switch (state) {
-        case MicState::active: return [self idle:@"Wake word paused"];
+        case MicState::active:
+            if ([prefs() boolForKey:@"AutoMute"]) return [self monitorSilence];
+            return [self idle:@"Wake word paused"];
         case MicState::unknown: return [self idle:@"Checking Skydive microphone…"];
         case MicState::idle: break;
     }
+    if (_listener.monitoringSpeech) [self stop];
+    if (_muteSent) return [self idle:@"Auto-mute unconfirmed • Check Skydive"];
     bool closed = lidClosed();
     AVCaptureDevice *device = selectedMic(closed);
     if (!device) return [self idle:closed ? @"Open lid or choose an external mic" : @"Choose an available microphone"];
@@ -358,7 +408,7 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
 }
 
 - (void)trigger:(Listener *)source detectedAt:(double)timestamp {
-    if (!source || source != _listener || _asleep || _locked || _inactive || [prefs() boolForKey:@"Paused"]) return;
+    if (!source || source.monitoringSpeech || source != _listener || _asleep || _locked || _inactive || [prefs() boolForKey:@"Paused"]) return;
     if (_voice.pending || (_lastTrigger && now() - _lastTrigger < 2.0)) return;
     const Activation activation{timestamp};
     if (!activation.eligible(now(), source.lastBuffer, source == _listener,
@@ -420,6 +470,10 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
         [self item:@"Allow Accessibility…" inMenu:menu action:@selector(privacy:)].representedObject = @"Accessibility";
     [self item:[prefs() boolForKey:@"Paused"] ? @"Resume Listening" : @"Pause Listening"
          inMenu:menu action:@selector(pause:)];
+    NSMenuItem *mute = [self item:@"Auto-mute Skydive after 5 min without speech"
+                            inMenu:menu action:@selector(toggleAutoMute:)];
+    mute.state = [prefs() boolForKey:@"AutoMute"] ? NSControlStateValueOn : NSControlStateValueOff;
+    mute.toolTip = @"Uses the helper microphone locally during voice sessions. Pause Listening also pauses auto-mute.";
     NSMenu *phrases = [NSMenu new];
     [self item:@"Wake Word" inMenu:menu action:NULL].submenu = phrases;
     for (auto word : words) [self addOption:@(word.name) key:@"WakeWord" to:phrases];
@@ -436,7 +490,7 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
         option.representedObject = device.uniqueID;
         if ([choice isEqualToString:device.uniqueID]) option.state = NSControlStateValueOn;
     }
-    if (_listener.lastBuffer && !_listener.error && !_voice.pending) [self item:@"Test Start Voice" inMenu:menu action:@selector(test:)];
+    if (!_listener.monitoringSpeech && _listener.lastBuffer && !_listener.error && !_voice.pending) [self item:@"Test Start Voice" inMenu:menu action:@selector(test:)];
     [menu addItem:NSMenuItem.separatorItem];
     SMAppServiceStatus login = SMAppService.mainAppService.status;
     NSMenuItem *toggle = [self item:login == SMAppServiceStatusRequiresApproval ? @"Approve Open at Login…" : @"Open at Login"
@@ -449,6 +503,12 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     if ([item.representedObject isEqual:@"Accessibility"]) askForAccessibility();
     NSString *url = [@"x-apple.systempreferences:com.apple.preference.security?Privacy_" stringByAppendingString:item.representedObject];
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:url]];
+}
+
+- (void)toggleAutoMute:(id)sender {
+    [prefs() setBool:![prefs() boolForKey:@"AutoMute"] forKey:@"AutoMute"];
+    _muteSent = _retrySpeechAt = 0;
+    [self refresh];
 }
 
 - (void)pause:(id)sender {

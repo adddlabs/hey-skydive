@@ -1,6 +1,9 @@
 #import <AVFoundation/AVFoundation.h>
 
 @interface Listener : NSObject <AVCaptureAudioDataOutputSampleBufferDelegate>
+@property (readonly) BOOL monitoringSpeech;
+- (instancetype)initForSpeechWithDevice:(AVCaptureDevice *)device;
+- (double)quietSeconds;
 @property (readonly) AVCaptureDevice *device;
 @property (readonly) double lastBuffer;
 @property (readonly) NSString *error;

@@ -123,6 +123,24 @@ static NSString *describe(VoiceTarget *target) {
     return state;
 }
 
+// Never reveal a window, send a shortcut, or press a toggle to mute.
+// A successful submission is not confirmation. The regular poll verifies it.
+- (BOOL)muteWhile:(BOOL (^)(void))valid {
+    if (_pending || !valid()) return NO;
+    VoiceTarget *target = findTarget(skydive());
+    if (!target.enabled || target.action != VoiceAction::stop) return NO;
+    AXUIElementRef item = (__bridge AXUIElementRef)target.element;
+    pid_t owner = 0;
+    if (!item || AXUIElementGetPid(item,&owner) != kAXErrorSuccess ||
+        owner != target.pid || skydive().processIdentifier != owner ||
+        ![attribute(target.element,kAXEnabledAttribute) boolValue] ||
+        classify(target.element) != VoiceAction::stop ||
+        skydiveMic() == MicState::unknown || _pending || !valid()) return NO;
+    // Only one press attempt. The observed microphone state determines success.
+    AXUIElementPerformAction(item,kAXPressAction);
+    return YES;
+}
+
 - (void)cancel {
     _generation++;
     _pending = NO;

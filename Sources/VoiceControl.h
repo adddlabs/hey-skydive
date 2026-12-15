@@ -55,6 +55,7 @@ struct WakeRequest {
 @property (nonatomic, readonly) BOOL pending;
 @property (nonatomic, readonly) NSString *result;
 - (void)beginWhile:(BOOL (^)(void))valid completion:(void (^)(void))completion;
+- (BOOL)muteWhile:(BOOL (^)(void))valid;
 - (void)cancel;
 - (MicState)readState;
 @property (nonatomic, readonly) MicState indicator;

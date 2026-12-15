@@ -6,6 +6,9 @@ if [[ -d /Library/Developer/CommandLineTools ]]; then
   export DEVELOPER_DIR=/Library/Developer/CommandLineTools
 fi
 mkdir -p .build
+clang++ -std=c++17 -fobjc-arc -ISources Tests/speech.mm Sources/SpeechMonitor.mm \
+  -framework Foundation -framework AVFoundation -framework CoreMedia -framework SoundAnalysis -o .build/speech-test
+.build/speech-test
 clang++ -std=c++17 -fobjc-arc Tests/usage.mm -framework Foundation -framework Security -o .build/usage-test
 .build/usage-test
 [[ -x .build/check && .build/check -nt Sources/Detector.hpp && .build/check -nt Tests/check.cpp ]] || ./build.sh

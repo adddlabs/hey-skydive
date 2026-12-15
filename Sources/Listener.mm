@@ -1,9 +1,11 @@
 #import "Listener.h"
+#import "SpeechMonitor.h"
 #include "Detector.hpp"
 #include <memory>
 #include <vector>
 
 @interface Listener ()
+@property (atomic, strong) SpeechMonitor *monitor;
 @property (readwrite) double lastBuffer;
 @property (atomic) BOOL invalidated;
 @property (readwrite, copy) NSString *error;
@@ -24,9 +26,30 @@
     return self;
 }
 
+- (instancetype)initForSpeechWithDevice:(AVCaptureDevice *)device {
+    if ((self = [self initWithDevice:device wake:nil])) _monitoringSpeech = YES;
+    return self;
+}
+
+- (double)quietSeconds {
+    if (!_monitoringSpeech || self.invalidated || self.error || !_device.connected ||
+        NSProcessInfo.processInfo.systemUptime - self.lastBuffer > 1) return -1;
+    SpeechMonitor *monitor = self.monitor;
+    return monitor ? monitor.quietSeconds : -1;
+}
+
 // The controller serializes session setup and teardown off the UI thread.
 - (void)start {
     if (self.invalidated) return;
+    if (_monitoringSpeech) {
+        self.monitor = [SpeechMonitor new];
+        if (!self.monitor) { self.error = @"Speech detection unavailable"; return; }
+    } else if (![self prepareDetector]) return;
+    if (self.invalidated) return;
+    [self startCapture];
+}
+
+- (BOOL)prepareDetector {
     try {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         auto word = words[0];
@@ -39,9 +62,12 @@
                                                word, tuning);
     } catch (const std::exception &e) {
         self.error = @(e.what());
-        return;
+        return NO;
     }
-    if (self.invalidated) return;
+    return YES;
+}
+
+- (void)startCapture {
     NSError *error = nil;
     AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:_device error:&error];
     AVCaptureAudioDataOutput *output = [AVCaptureAudioDataOutput new];
@@ -96,6 +122,17 @@
     _samples.resize(bytes / sizeof(float));
     if (CMBlockBufferCopyDataBytes(data, 0, bytes, _samples.data()) != noErr) return;
     const double timestamp = NSProcessInfo.processInfo.systemUptime;
+    if (_monitoringSpeech) {
+        if (self.lastBuffer && timestamp - self.lastBuffer > 1) {
+            self.error = @"Audio interrupted";
+            return;
+        }
+        self.lastBuffer = timestamp;
+        SpeechMonitor *monitor = self.monitor;
+        [monitor feed:_samples.data() count:(unsigned)_samples.size()];
+        if (monitor.failed) self.error = @"Speech detection failed";
+        return;
+    }
     self.lastBuffer = timestamp;
     if (_detector->feed(_samples.data(), (int)_samples.size(), (int)format->mSampleRate)) {
         dispatch_async(dispatch_get_main_queue(), ^{ if (!self.invalidated) self->_wake(self, timestamp); });

@@ -42,21 +42,31 @@ On first launch, choose **Enable Listening** or **Keep Paused**. With ChatGPT ru
 
 To uninstall, disable **Open at Login**, quit from the menu bar dot, delete the app and remove its permission entries.
 
+## Auto-mute
+
+Choose **Auto-mute Skydive after 5 min without speech** to enable this optional feature. While the dot is green and the helper is enabled, the helper uses its selected microphone for local [Apple Sound Analysis](https://developer.apple.com/documentation/soundanalysis). It pauses wake-word detection during that time. Audio stays in memory. No transcript or recording is created by the helper.
+
+Check the countdown in the menu or hover over the dot. Talking, whispering, singing or voices from a speaker can reset it. The classifier cannot identify the speaker and can miss quiet speech. Make sure the helper and Skydive hear the same microphone.
+
+After 300 seconds of analyzed audio without detected speech, the helper attempts a single press on an explicit Skydive voice-stop or mute control. It never presses a generic task Stop button. If the control is unavailable, it waits and keeps checking for speech. Check Skydive directly if the dot stays green or amber. A successful mute leaves the helper ready for another wake word.
+
+**Pause Listening** suspends both wake detection and auto-mute. Locking the Mac, sleep, changing microphones, losing the audio stream or losing permissions interrupts the timer. If leaving the Mac unattended, mute Skydive directly and pause the helper.
+
 ## Usage readings
 
 While the desktop is unlocked, the helper requests the signed-in account’s allowance through the [Codex app server](https://developers.openai.com/codex/app-server/). The request runs in the background even if wake-word detection is paused. It launches the OpenAI-signed Codex executable bundled in ChatGPT under `/Applications` and asks for `account/rateLimits/read`. The CLI may contact OpenAI using its existing sign-in. The helper does not read credentials, request a reset or send audio in this lookup. It keeps usage readings in memory.
 
 A missing CLI, an unexpected signature, a failed request or a missing weekly window produces a dash. Compare the result with ChatGPT Settings → Usage for the same account. The update interval runs from the start of each request. Use **Refresh Usage** for an earlier reading.
 
-A new listening session starts with a fresh reading, ignoring the previous idle sample. The second reading shows the drop in the weekly allowance in percentage points (pp). A short session can finish before two readings arrive. The counter disappears on mute. Locking, sleep, switching users or losing the microphone state for five seconds ends the measurement. A weekly reset starts a new baseline. The indicator does not automatically mute Skydive.
+A new listening session starts with a fresh reading, ignoring the previous idle sample. The second reading shows the drop in the weekly allowance as a percentage of the full weekly allowance. A short session can finish before two readings arrive. The counter disappears on mute. Locking, sleep, switching users or losing the microphone state for five seconds ends the measurement. A weekly reset starts a new baseline.
 
 ## Privacy and permissions
 
 The helper processes microphone buffers in memory with [sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/kws/index.html). It doesn't save audio, transcribe conversations, send audio over the network or read screen contents. Preferences such as the selected microphone and phrase are stored on this Mac. ChatGPT handles the session after activation under its own settings and data policies.
 
-Accessibility is a broad system permission. This helper uses it to read Skydive’s Session menu and relevant button labels and invoke a voice-start action. It checks ChatGPT, the login session, current input device and permissions first. It suspends listening when ChatGPT closes or the session locks or sleeps.
+Accessibility is a broad system permission. This helper uses it to read Skydive’s Session menu and relevant button labels and invoke a voice-start action or an optional mute action. It checks ChatGPT, the login session, current input device and permissions first. It suspends listening when ChatGPT closes or the session locks or sleeps.
 
-[Core Audio activity](../Sources/SkydiveState.h) indicates an active input stream. It cannot prove whether Skydive is interpreting particular speech. The helper checks Skydive and its agent separately from other apps. macOS can attribute a stream to a shared system service, so the helper also uses Skydive’s own Session menu and named buttons. If an audio query fails, it waits. It never treats another app’s use of the mic as evidence that Skydive is listening. A text-only task with the mic off can still be switched to voice. If an update changes the process identifier, labels or audio behavior, the handoff may fail. There is no automatic timeout that mutes a voice session.
+[Core Audio activity](../Sources/SkydiveState.h) indicates an active input stream. It cannot prove whether Skydive is interpreting particular speech. The helper checks Skydive and its agent separately from other apps. macOS can attribute a stream to a shared system service, so the helper also uses Skydive’s own Session menu and named buttons. If an audio query fails, it waits. It never treats another app’s use of the mic as evidence that Skydive is listening. A text-only task with the mic off can still be switched to voice. If an update changes the process identifier, labels or audio behavior, the handoff may fail.
 
 ## Development
 
