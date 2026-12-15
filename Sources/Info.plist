@@ -13,14 +13,14 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.5</string>
+	<string>1.5.1</string>
 	<key>CFBundleVersion</key>
-	<string>8</string>
+	<string>9</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.2</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Listen for the selected wake word while ChatGPT is open. Optional auto-mute also checks for speech locally while Skydive listens. This helper never saves or uploads audio.</string>
+	<string>Listen for the selected wake word while ChatGPT is open. Optional auto-stop also checks for speech locally while Skydive listens. This helper never saves or uploads audio.</string>
 </dict>
 </plist>

@@ -29,7 +29,7 @@ Use a non-sensitive desktop and a quiet room. The following checks need a Mac wi
 3. Tell Skydive “stop listening.” Wait for the dot to turn gray and the menu to report **Wake word ready**, then repeat step 1. If the helper remains paused, Skydive may still hold the audio stream.
 4. Check that **Pause Listening**, quitting ChatGPT, locking the Mac and disconnecting a pinned input each stop detection. Test again after resuming.
 5. Try normal conversation and background TV. If you see unwanted activations, change sensitivity, pick a different phrase or pause the helper.
-6. Choose **Pause Listening**. Start and mute voice manually in Skydive. Verify that the dot still switches between green and gray while wake detection stays paused.
+6. Choose **Pause Listening**. Start and stop voice manually in Skydive. Verify that the dot still switches between green and gray while wake detection stays paused.
 7. Check that unreadable controls with Skydive open and no direct input evidence produce an amber ring. Verify the tooltip and menu bar label with VoiceOver.
 
 The app checks the voice controls and microphone input. A text-only task can still be active while the mic is off. The local helper cannot confirm that a particular voice command was understood or that usage has ended.
@@ -50,10 +50,10 @@ clang++ -std=c++17 -fobjc-arc Tests/usage.mm -framework Foundation -framework Se
 
 Optional checks on a Mac with ChatGPT installed use `CHECK_CLI_SIGNATURE=1 .build/usage-test` to validate the CLI signature or `CHECK_LIVE_USAGE=1 .build/usage-test` to fetch current percentages with a signed-in account.
 
-For a live UI check, compare the weekly number to Settings → Usage. Verify that the second field appears on activation, populates at the next successful refresh, and clears on mute. Check that the gray dot still shows the weekly number. Verify that **Refresh Usage** updates the timestamp without changing microphone state.
+For a live UI check, compare the weekly number to Settings → Usage. Verify that the second field appears on activation, populates at the next successful refresh, and clears when voice stops. Check that the gray dot still shows the weekly number. Verify that **Refresh Usage** updates the timestamp without changing microphone state.
 
-## Auto-mute checks for version 1.5
+## Auto-stop checks for version 1.5.1
 
 The offline clock tests in `Tests/run.sh` cover the five-minute threshold, speech resets and missing or delayed frames. To exercise the Apple classifier as well, pass a 16 kHz mono speech WAV to `.build/speech-test` after compiling it. The classifier check feeds 305 seconds of generated silence, the supplied speech and three seconds of silence. Neither test opens the microphone.
 
-For a live check, enable auto-mute on a quiet, unlocked Mac with the same input selected in both apps. Start Skydive and verify that speech resets the countdown near expiry. Leave the room quiet for five minutes and check for a gray dot and a return to wake-word detection. A missing mute control or unconfirmed action must leave the actual microphone state visible. Disable auto-mute and confirm the countdown stops. Live testing uses account allowance.
+For a live check, enable auto-stop on a quiet, unlocked Mac with the same input selected in both apps. Start Skydive and verify that speech resets the countdown near expiry. Leave the room quiet for five minutes and check for a gray dot and a return to wake-word detection. Only explicit voice-stop controls qualify. A Mute-only UI must keep listening with a warning. An Unmute-only response after a press must not turn the indicator gray or rearm wake detection. Disable auto-stop and confirm the countdown stops. Live testing uses account allowance.

@@ -39,7 +39,21 @@ int main() {
         assert(voiceAction(@"Start Voice") == VoiceAction::start);
         assert(voiceAction(@"Unmute microphone") == VoiceAction::start);
         assert(voiceAction(@"Stop Voice") == VoiceAction::stop);
-        assert(voiceAction(@"Mute") == VoiceAction::stop);
+        for (NSString *label in @[@"Stop Voice", @"Stop Listening", @" Stop Voice Mode "])
+            assert(voiceAction(label) == VoiceAction::stop);
+        for (NSString *label in @[@"Mute", @"Mute microphone", @"Mute mic", @"Turn off microphone", @"Switch to typing"]) {
+            assert(voiceAction(label) == VoiceAction::mute);
+            assert(effectiveMic(MicState::idle,voiceAction(label)) == MicState::active);
+        }
+        for (NSString *label in @[@"Stop", @"Stop Skydive", @"Stop task", @"Quit", @"Unmute", @"Pause"])
+            assert(voiceAction(label) != VoiceAction::stop);
+        assert(stopConfirmed(MicState::idle,true,explicitVoiceStart(@"Start Voice")));
+        assert(stopConfirmed(MicState::idle,true,explicitVoiceStart(@"Start Listening")));
+        assert(stopConfirmed(MicState::idle,false,false));
+        assert(!stopConfirmed(MicState::idle,true,explicitVoiceStart(@"Unmute microphone")));
+        assert(!stopConfirmed(MicState::idle,true,explicitVoiceStart(nil)));
+        assert(!stopConfirmed(MicState::active,true,true));
+        assert(!stopConfirmed(MicState::unknown,true,true));
         assert(voiceAction(@"Toggle Voice") == VoiceAction::unavailable);
         assert(voiceAction(@"Stop Skydive") == VoiceAction::unavailable);
         assert(voiceAction(nil) == VoiceAction::unavailable);

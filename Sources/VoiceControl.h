@@ -2,7 +2,7 @@
 #import <AppKit/AppKit.h>
 #import "SkydiveState.h"
 
-enum class VoiceAction { unavailable, start, stop };
+enum class VoiceAction { unavailable, start, stop, mute };
 enum class WakeStep { wait, reveal, start, success, failed };
 
 static inline VoiceAction voiceAction(NSString *label) {
@@ -13,17 +13,30 @@ static inline VoiceAction voiceAction(NSString *label) {
            @"switch to voice", @"switch to voice mode", @"turn on microphone",
            @"unmute microphone", @"unmute", @"unmute mic", @"enable microphone",
            @"start microphone", @"start mic"] containsObject:s]) return VoiceAction::start;
-    if ([@[@"stop voice", @"stop listening", @"stop voice mode", @"mute",
-           @"mute microphone", @"mute mic", @"turn off microphone", @"switch to typing"]
-         containsObject:s]) return VoiceAction::stop;
+    if ([@[@"stop voice", @"stop listening", @"stop voice mode"] containsObject:s])
+        return VoiceAction::stop;
+    if ([@[@"mute", @"mute microphone", @"mute mic", @"turn off microphone", @"switch to typing"]
+         containsObject:s]) return VoiceAction::mute;
     return VoiceAction::unavailable;
+}
+
+// Timeout actions require the primary control label, never a help hint.
+// An Unmute button is insufficient evidence that voice mode ended.
+static inline bool explicitVoiceStart(NSString *label) {
+    NSString *s = [[label lowercaseString] stringByTrimmingCharactersInSet:
+                   NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return s.length && [@[@"start voice", @"start voice mode", @"start listening"] containsObject:s];
+}
+
+static constexpr bool stopConfirmed(MicState audio, bool running, bool startAvailable) {
+    return audio == MicState::idle && (!running || startAvailable);
 }
 
 // Skydive can capture through a macOS audio service. A per-process idle
 // reading alone cannot override an explicit Stop Voice or Mute action.
 // Never attribute a shared system service's input to Skydive.
 static constexpr MicState effectiveMic(MicState audio, VoiceAction action) {
-    if (action == VoiceAction::stop || audio == MicState::active) return MicState::active;
+    if (action == VoiceAction::stop || action == VoiceAction::mute || audio == MicState::active) return MicState::active;
     return audio;
 }
 
@@ -55,9 +68,10 @@ struct WakeRequest {
 @property (nonatomic, readonly) BOOL pending;
 @property (nonatomic, readonly) NSString *result;
 - (void)beginWhile:(BOOL (^)(void))valid completion:(void (^)(void))completion;
-- (BOOL)muteWhile:(BOOL (^)(void))valid;
+- (BOOL)stopListeningWhile:(BOOL (^)(void))valid;
 - (void)cancel;
 - (MicState)readState;
 @property (nonatomic, readonly) MicState indicator;
+@property (nonatomic, readonly) BOOL voiceStopped;
 @property (nonatomic, readonly) NSString *diagnostic;
 @end

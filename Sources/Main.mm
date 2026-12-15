@@ -82,7 +82,7 @@ static void askForAccessibility() {
     BOOL _diagnostics, _testOnce;
     double _testDeadline;
     double _lastTrigger, _started;
-    double _muteSent, _retrySpeechAt;
+    double _stopSent, _retrySpeechAt;
     BOOL _locked, _asleep, _inactive, _askedMic, _askedAccessibility;
 }
 
@@ -292,11 +292,8 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
 }
 
 - (void)monitorSilence {
-    if (_muteSent) {
-        return [self idle:now() - _muteSent < 5 ? @"Checking auto-mute…" : @"Auto-mute unconfirmed • Check Skydive"];
-    }
     AVCaptureDevice *device = selectedMic(lidClosed());
-    if (!device) return [self idle:@"Auto-mute unavailable • Check microphone"];
+    if (!device) return [self idle:@"Auto-stop unavailable • Check microphone"];
     if (_listener && (!_listener.monitoringSpeech || ![_listener.device.uniqueID isEqual:device.uniqueID]))
         [self stop];
     if (!_listener) {
@@ -315,21 +312,21 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     if (quiet < 0) return [self show:@"Starting speech monitor…" listening:NO];
     int remaining = (int)ceil(SpeechClock::timeout - quiet);
     if (remaining > 0) {
-        return [self show:[NSString stringWithFormat:@"Wake word paused • Auto-mute in %d:%02d",
+        return [self show:[NSString stringWithFormat:@"Wake word paused • Stop listening in %d:%02d",
                            remaining / 60, remaining % 60] listening:NO];
     }
-    BOOL submitted = [_voice muteWhile:^BOOL{
+    BOOL submitted = [_voice stopListeningWhile:^BOOL{
         return self->_listener == source && !self->_asleep && !self->_locked && !self->_inactive &&
-            [prefs() boolForKey:@"AutoMute"] && ![prefs() boolForKey:@"Paused"] &&
+            [prefs() boolForKey:@"AutoStopVoice"] && ![prefs() boolForKey:@"Paused"] &&
             unlockedConsole() && chatOpen() && AXIsProcessTrusted() &&
             [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] == AVAuthorizationStatusAuthorized &&
             source.quietSeconds >= SpeechClock::timeout;
     }];
     if (submitted) {
-        _muteSent = now();
-        [self idle:@"Checking auto-mute…"];
+        _stopSent = now();
+        [self idle:@"Checking that voice stopped…"];
     } else {
-        [self show:@"Auto-mute waiting for a safe mute control" listening:NO];
+        [self show:@"No Stop Voice control • Check Skydive" listening:NO];
     }
 }
 
@@ -344,11 +341,10 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     bool paused = [prefs() boolForKey:@"Paused"];
     if (paused) [self stop];
     MicState state = [_voice readState];
-    [self indicate:_voice.indicator];
+    if (_stopSent && _voice.voiceStopped) _stopSent = 0;
+    // Do not display gray or re-arm wake detection on a mere Unmute label.
+    [self indicate:(_stopSent && _voice.indicator == MicState::idle) ? MicState::unknown : _voice.indicator];
     [self pollUsage:NO];
-    if (_muteSent && _displayed == MicState::idle) {
-        _muteSent = 0;
-    }
     if (paused) return [self show:@"Helper paused" listening:NO];
     if (!chatOpen()) return [self idle:@"Waiting for ChatGPT"];
     AVAuthorizationStatus mic = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
@@ -370,18 +366,21 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
         }
         return;
     }
+    if (_stopSent) {
+        return [self idle:now() - _stopSent < 5 ? @"Checking that voice stopped…" :
+            @"Stop Listening unconfirmed • Check Skydive"];
+    }
     if (_voice.pending) return [self show:@"Checking Skydive voice…" listening:NO];
     if (_diagnostics && ![_voice.diagnostic isEqualToString:[prefs() stringForKey:@"VoiceCheck"]])
         [prefs() setObject:_voice.diagnostic forKey:@"VoiceCheck"];
     switch (state) {
         case MicState::active:
-            if ([prefs() boolForKey:@"AutoMute"]) return [self monitorSilence];
+            if ([prefs() boolForKey:@"AutoStopVoice"]) return [self monitorSilence];
             return [self idle:@"Wake word paused"];
         case MicState::unknown: return [self idle:@"Checking Skydive microphone…"];
         case MicState::idle: break;
     }
     if (_listener.monitoringSpeech) [self stop];
-    if (_muteSent) return [self idle:@"Auto-mute unconfirmed • Check Skydive"];
     bool closed = lidClosed();
     AVCaptureDevice *device = selectedMic(closed);
     if (!device) return [self idle:closed ? @"Open lid or choose an external mic" : @"Choose an available microphone"];
@@ -470,10 +469,10 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
         [self item:@"Allow Accessibility…" inMenu:menu action:@selector(privacy:)].representedObject = @"Accessibility";
     [self item:[prefs() boolForKey:@"Paused"] ? @"Resume Listening" : @"Pause Listening"
          inMenu:menu action:@selector(pause:)];
-    NSMenuItem *mute = [self item:@"Auto-mute Skydive after 5 min without speech"
-                            inMenu:menu action:@selector(toggleAutoMute:)];
-    mute.state = [prefs() boolForKey:@"AutoMute"] ? NSControlStateValueOn : NSControlStateValueOff;
-    mute.toolTip = @"Uses the helper microphone locally during voice sessions. Pause Listening also pauses auto-mute.";
+    NSMenuItem *stopVoice = [self item:@"Stop listening after 5 min without speech"
+                            inMenu:menu action:@selector(toggleAutoStopVoice:)];
+    stopVoice.state = [prefs() boolForKey:@"AutoStopVoice"] ? NSControlStateValueOn : NSControlStateValueOff;
+    stopVoice.toolTip = @"Uses the helper microphone locally during voice sessions. Pause Listening also pauses auto-stop.";
     NSMenu *phrases = [NSMenu new];
     [self item:@"Wake Word" inMenu:menu action:NULL].submenu = phrases;
     for (auto word : words) [self addOption:@(word.name) key:@"WakeWord" to:phrases];
@@ -505,9 +504,9 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:url]];
 }
 
-- (void)toggleAutoMute:(id)sender {
-    [prefs() setBool:![prefs() boolForKey:@"AutoMute"] forKey:@"AutoMute"];
-    _muteSent = _retrySpeechAt = 0;
+- (void)toggleAutoStopVoice:(id)sender {
+    [prefs() setBool:![prefs() boolForKey:@"AutoStopVoice"] forKey:@"AutoStopVoice"];
+    _stopSent = _retrySpeechAt = 0;
     [self refresh];
 }
 

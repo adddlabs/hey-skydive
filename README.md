@@ -16,7 +16,7 @@ This fork of [Hey Skydive](https://github.com/casperamy/hey-skydive) replaces th
 | Smaller gray dot | Skydive appears idle or closed. The local wake word may still be listening. |
 | Amber ring | A start is pending or the helper cannot confirm the microphone state. Check Skydive directly. |
 
-The dot updates about once a second while the desktop is unlocked, even when wake detection is paused. To prevent a new voice session while away, pause the helper and mute Skydive separately.
+The dot updates about once a second while the desktop is unlocked, even when wake detection is paused. To prevent a new voice session while away, pause the helper and stop Skydive voice separately.
 
 ## Weekly allowance and session usage
 
@@ -32,11 +32,11 @@ The counter measures the change in the shared allowance. Concurrent ChatGPT and 
 
 The helper checks at session boundaries, every minute while listening and every five minutes while idle. A dash means the reading is unavailable. [Details and privacy](docs/guide.md#usage-readings).
 
-## Optional five-minute auto-mute
+## Optional five-minute auto-stop
 
-Select **Auto-mute Skydive after 5 min without speech** from the menu bar dot. This is off by default. The helper uses its selected microphone and Apple Sound Analysis locally while Skydive listens. Speech restarts the countdown in the menu. After five minutes without detected speech the helper looks for Skydive’s mute or stop-voice control. When the mic goes idle the dot turns gray and the wake word can start a new session.
+Select **Stop listening after 5 min without speech** from the menu bar dot. This is off by default. The helper uses its selected microphone and Apple Sound Analysis locally while Skydive listens. Speech restarts the countdown in the menu. After five minutes without detected speech the helper looks for **Stop Voice**, **Stop Voice Mode** or **Stop Listening**. It never falls back to Mute, Stop Skydive or Quit. Check the menu if the dot remains green or amber. Other tasks may still use your allowance.
 
-Nearby voices and speaker audio can reset the timer. Pausing the helper, locking the screen or losing audio interrupts monitoring. Check the dot before leaving your Mac. [Limitations and privacy](docs/guide.md#auto-mute).
+Nearby voices and speaker audio can reset the timer. Pausing the helper, locking the screen or losing audio interrupts monitoring. Check the dot before leaving your Mac. [Limitations and privacy](docs/guide.md#auto-stop).
 
 ## Install
 

@@ -22,6 +22,14 @@ static NSArray *children(id element) {
     return [list isKindOfClass:NSArray.class] ? list : @[];
 }
 
+static NSString *controlLabel(id element) {
+    for (NSString *key in @[@"AXTitle", @"AXDescription"]) {
+        id text = attribute(element, (__bridge CFStringRef)key);
+        if ([text isKindOfClass:NSString.class] && [text length]) return text;
+    }
+    return nil;
+}
+
 static VoiceAction classify(id element) {
     for (NSString *key in @[@"AXTitle", @"AXDescription", @"AXHelp"]) {
         id label = attribute(element, (__bridge CFStringRef)key);
@@ -45,8 +53,9 @@ static VoiceAction classify(id element) {
 @implementation VoiceTarget
 @end
 
-static void consider(VoiceTarget *target, id element, BOOL menu) {
-    VoiceAction action = classify(element);
+static void consider(VoiceTarget *target, id element, BOOL menu, bool stopOnly) {
+    VoiceAction action = stopOnly ? voiceAction(controlLabel(element)) : classify(element);
+    if (stopOnly && action != VoiceAction::stop) return;
     if (action == VoiceAction::unavailable) return;
     BOOL enabled = [attribute(element,kAXEnabledAttribute) boolValue];
     if (target.element && (!enabled || (target.enabled && target.action == VoiceAction::start))) return;
@@ -56,7 +65,7 @@ static void consider(VoiceTarget *target, id element, BOOL menu) {
     target.menu = menu;
 }
 
-static VoiceTarget *findTarget(NSRunningApplication *app) {
+static VoiceTarget *findTarget(NSRunningApplication *app, bool stopOnly = false) {
     VoiceTarget *target = [VoiceTarget new];
     if (!app || !AXIsProcessTrusted()) return target;
     target.pid = app.processIdentifier;
@@ -67,7 +76,7 @@ static VoiceTarget *findTarget(NSRunningApplication *app) {
         if (uptime() > until) break;
         if (![attribute(heading,kAXTitleAttribute) isEqual:@"Session"]) continue;
         for (id menu in children(heading))
-            for (id item in children(menu)) consider(target,item,YES);
+            for (id item in children(menu)) consider(target,item,YES,stopOnly);
         break;
     }
     // The native Session menu is available even when the panel has no
@@ -87,20 +96,21 @@ static VoiceTarget *findTarget(NSRunningApplication *app) {
         id item = pending[i];
         NSString *role = attribute(item,kAXRoleAttribute);
         if ([role isEqual:@"AXButton"] || [role isEqual:@"AXCheckBox"]) {
-            consider(target,item,NO);
+            consider(target,item,NO,stopOnly);
         } else if ([role isEqual:@"AXWindow"] || [role isEqual:@"AXGroup"] ||
                    [role isEqual:@"AXToolbar"] || [role isEqual:@"AXSplitGroup"] ||
                    [role isEqual:@"AXScrollArea"] || [role isEqual:@"AXSheet"]) {
             [pending addObjectsFromArray:children(item)];
         }
-        if (target.enabled && target.action == VoiceAction::start) break;
+        if (target.enabled && (stopOnly || target.action == VoiceAction::start)) break;
     }
     return target;
 }
 
 static NSString *describe(VoiceTarget *target) {
     NSString *action = target.action == VoiceAction::start ? @"start" :
-                       target.action == VoiceAction::stop ? @"stop" : @"unknown";
+                       target.action == VoiceAction::stop ? @"stop" :
+                       target.action == VoiceAction::mute ? @"mute" : @"unknown";
     return [NSString stringWithFormat:@"%@ %@ %@ %@",target.visible?@"visible":@"hidden",
             target.menu?@"menu":@"control",action,target.enabled?@"enabled":@"disabled"];
 }
@@ -118,23 +128,26 @@ static NSString *describe(VoiceTarget *target) {
     VoiceTarget *target = findTarget(app);
     _diagnostic = app ? describe(target) : @"Skydive unavailable";
     VoiceAction action = target.enabled ? target.action : VoiceAction::unavailable;
-    MicState state = effectiveMic(skydiveMic(), action);
+    MicState audio = skydiveMic();
+    _voiceStopped = stopConfirmed(audio, app != nil,
+        target.enabled && action == VoiceAction::start && explicitVoiceStart(controlLabel(target.element)));
+    MicState state = effectiveMic(audio, action);
     _indicator = indicatorState(state, app != nil, action, _pending);
     return state;
 }
 
-// Never reveal a window, send a shortcut, or press a toggle to mute.
+// Never reveal a window, send a shortcut, or fall back to Mute or task Stop.
 // A successful submission is not confirmation. The regular poll verifies it.
-- (BOOL)muteWhile:(BOOL (^)(void))valid {
+- (BOOL)stopListeningWhile:(BOOL (^)(void))valid {
     if (_pending || !valid()) return NO;
-    VoiceTarget *target = findTarget(skydive());
+    VoiceTarget *target = findTarget(skydive(), true);
     if (!target.enabled || target.action != VoiceAction::stop) return NO;
     AXUIElementRef item = (__bridge AXUIElementRef)target.element;
     pid_t owner = 0;
     if (!item || AXUIElementGetPid(item,&owner) != kAXErrorSuccess ||
         owner != target.pid || skydive().processIdentifier != owner ||
         ![attribute(target.element,kAXEnabledAttribute) boolValue] ||
-        classify(target.element) != VoiceAction::stop ||
+        voiceAction(controlLabel(target.element)) != VoiceAction::stop ||
         skydiveMic() == MicState::unknown || _pending || !valid()) return NO;
     // Only one press attempt. The observed microphone state determines success.
     AXUIElementPerformAction(item,kAXPressAction);
