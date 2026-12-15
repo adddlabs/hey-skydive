@@ -117,7 +117,10 @@ static NSString *describe(VoiceTarget *target) {
     NSRunningApplication *app = skydive();
     VoiceTarget *target = findTarget(app);
     _diagnostic = app ? describe(target) : @"Skydive unavailable";
-    return effectiveMic(skydiveMic(), target.enabled ? target.action : VoiceAction::unavailable);
+    VoiceAction action = target.enabled ? target.action : VoiceAction::unavailable;
+    MicState state = effectiveMic(skydiveMic(), action);
+    _indicator = indicatorState(state, app != nil, action, _pending);
+    return state;
 }
 
 - (void)cancel {

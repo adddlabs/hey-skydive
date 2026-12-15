@@ -2,13 +2,13 @@
 
 [OpenAI says background listening counts toward usage](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac). Hey Skydive lets you stop voice between conversations and restart it hands-free. Any usage savings are unmeasured.
 
-> **Two different listeners.** When you say “stop listening,” you're talking to Skydive. The helper can still use your mic. To stop the helper too, choose **Pause Listening** from its waveform menu or quit it.
+> **Two different listeners.** When you say “stop listening,” you're talking to Skydive. The helper can still use your mic. To stop the helper too, choose **Pause Listening** from its menu bar dot or quit it.
 
 ## Try it
 
 1. With ChatGPT open and Skydive minimized, say **“Computer”** once. Pause until you see the Skydive mic turn on.
-2. Ask a question. While Skydive shows Stop Voice or reports active audio input, the helper pauses wake detection.
-3. Tell Skydive **“stop listening.”** Once Skydive returns to its idle voice state, the helper starts listening for the wake word again. Look for the filled waveform before the next request.
+2. Ask a question. While Skydive shows Stop Voice or reports active audio input, the dot turns bright green and the helper pauses wake detection.
+3. Tell Skydive **“stop listening.”** Once Skydive returns to its idle voice state, the helper starts listening for the wake word again. The dot should turn gray. Check the menu for **Wake word ready** before the next request. An amber ring means the microphone state is unconfirmed.
 
 There are no simulated keystrokes. [VoiceControl.mm](../Sources/VoiceControl.mm) uses macOS Accessibility to find an explicit Start Voice or unmute control in Skydive. If needed, it asks macOS to reopen the Skydive app. It checks the target process and input activity again before acting. One wake can make at most one start request. It then waits up to four seconds for Skydive to expose a stop or mute control or report active audio input. If no confirmation arrives, it reports the uncertainty without clicking again.
 
@@ -40,7 +40,7 @@ On first launch, choose **Enable Listening** or **Keep Paused**. With ChatGPT ru
 - **Microphone** defaults to the built-in mic with the lid open and the system's default external mic when closed. [Apple disconnects the built-in mic when the lid closes](https://support.apple.com/guide/security/hardware-microphone-disconnect-secbbd20b00b/web). Pin an input to prevent automatic switching.
 - **Test Start Voice** runs the same start request without speaking. Use it only when you want to activate Skydive. The menu shows the last result. Allow two seconds between attempts.
 
-To uninstall, disable **Open at Login**, quit from the waveform menu, delete the app and remove its permission entries.
+To uninstall, disable **Open at Login**, quit from the menu bar dot, delete the app and remove its permission entries.
 
 ## Privacy and permissions
 

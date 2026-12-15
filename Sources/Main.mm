@@ -71,7 +71,9 @@ static void askForAccessibility() {
     NSStatusItem *_icon;
     Listener *_listener;
     dispatch_queue_t _sessions;
-    NSString *_status;
+    NSString *_status, *_voiceStatus;
+    NSMenuItem *_voiceLine, *_helperLine;
+    MicState _displayed;
     VoiceControl *_voice;
     BOOL _diagnostics, _testOnce;
     double _testDeadline;
@@ -93,6 +95,7 @@ static void askForAccessibility() {
     _icon = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     _icon.menu = [NSMenu new];
     _icon.menu.delegate = self;
+    [self indicate:MicState::unknown];
     NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
     for (NSString *event in @[NSWorkspaceWillSleepNotification, NSWorkspaceDidWakeNotification,
             NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceSessionDidBecomeActiveNotification,
@@ -107,7 +110,7 @@ static void askForAccessibility() {
         [prefs() setBool:YES forKey:@"Paused"];
         NSAlert *setup = [NSAlert new];
         setup.messageText = @"Enable the wake word for Skydive?";
-        setup.informativeText = @"While ChatGPT is open, this helper uses the microphone locally, even after you tell Skydive to stop listening. Anyone nearby can trigger it.\n\nAccessibility lets the helper select Start Voice in Skydive. It checks audio input before acting. You can pause from the waveform menu or turn on Open at Login there.";
+        setup.informativeText = @"While ChatGPT is open, this helper uses the microphone locally, even after you tell Skydive to stop listening. Anyone nearby can trigger it.\n\nAccessibility lets the helper select Start Voice in Skydive. It checks audio input before acting. You can pause from the menu bar dot or turn on Open at Login there.";
         [setup addButtonWithTitle:@"Enable Listening"];
         [setup addButtonWithTitle:@"Keep Paused"];
         [NSApp activate];
@@ -140,13 +143,56 @@ static void askForAccessibility() {
     if (old) dispatch_async(_sessions, ^{ [old stop]; });
 }
 
+- (void)updateDescription {
+    NSString *description = [NSString stringWithFormat:@"%@ • %@", _voiceStatus, _status ?: @"Starting…"];
+    _voiceLine.title = _voiceStatus;
+    _helperLine.title = _status ?: @"Starting…";
+    _icon.button.toolTip = description;
+    [_icon.button setAccessibilityLabel:description];
+}
+
+- (void)indicate:(MicState)state {
+    if (_voiceStatus && _displayed == state) return;
+    _displayed = state;
+    NSColor *color;
+    switch (state) {
+        case MicState::active:
+            _voiceStatus = @"Skydive is listening";
+            color = [NSColor colorWithSRGBRed:0.08 green:1.0 blue:0.32 alpha:1];
+            break;
+        case MicState::idle:
+            _voiceStatus = @"Skydive mic idle";
+            color = [NSColor colorWithWhite:0.61 alpha:1];
+            break;
+        case MicState::unknown:
+            _voiceStatus = @"Skydive mic unconfirmed";
+            color = [NSColor colorWithSRGBRed:1.0 green:0.68 blue:0.05 alpha:1];
+            break;
+    }
+    NSImage *image = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        CGFloat inset = state == MicState::idle ? 3 : 1;
+        NSBezierPath *dot = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(rect, inset, inset)];
+        [color setFill];
+        [dot fill];
+        [[NSColor colorWithWhite:0 alpha:0.45] setStroke];
+        dot.lineWidth = 1;
+        [dot stroke];
+        if (state == MicState::unknown) {
+            [[NSColor colorWithWhite:0.18 alpha:1] setFill];
+            [[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(rect, 5, 5)] fill];
+        }
+        return YES;
+    }];
+    [image setTemplate:NO];
+    _icon.button.image = image;
+    [self updateDescription];
+}
+
 - (void)show:(NSString *)text listening:(BOOL)live {
     if ([_status isEqualToString:text]) return;
     _status = text;
     if (_diagnostics) [prefs() setObject:live ? @"Wake listener active" : text forKey:@"Status"];
-    _icon.button.toolTip = [@"Hey Skydive • " stringByAppendingString:text];
-    _icon.button.image = [NSImage imageWithSystemSymbolName:live ? @"waveform.circle.fill" : @"waveform.circle"
-                                  accessibilityDescription:_icon.button.toolTip];
+    [self updateDescription];
 }
 
 - (void)idle:(NSString *)message {
@@ -155,8 +201,17 @@ static void askForAccessibility() {
 }
 
 - (void)refresh {
-    if ([prefs() boolForKey:@"Paused"]) return [self idle:@"Paused"];
-    if (_locked || _asleep || _inactive || !unlockedConsole()) return [self idle:@"Waiting for unlock"];
+    if (_locked || _asleep || _inactive || !unlockedConsole()) {
+        [self indicate:MicState::unknown];
+        return [self idle:@"Waiting for unlock"];
+    }
+    // Pausing the local wake word does not mute Skydive. Keep the
+    // read-only indicator independent of permission to start capture.
+    bool paused = [prefs() boolForKey:@"Paused"];
+    if (paused) [self stop];
+    MicState state = [_voice readState];
+    [self indicate:_voice.indicator];
+    if (paused) return [self show:@"Wake word paused" listening:NO];
     if (!chatOpen()) return [self idle:@"Waiting for ChatGPT"];
     AVAuthorizationStatus mic = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
     if (mic != AVAuthorizationStatusAuthorized) {
@@ -178,11 +233,10 @@ static void askForAccessibility() {
         return;
     }
     if (_voice.pending) return [self show:@"Checking Skydive voice…" listening:NO];
-    MicState state = [_voice readState];
     if (_diagnostics && ![_voice.diagnostic isEqualToString:[prefs() stringForKey:@"VoiceCheck"]])
         [prefs() setObject:_voice.diagnostic forKey:@"VoiceCheck"];
     switch (state) {
-        case MicState::active: return [self idle:@"Skydive is listening • Wake word paused"];
+        case MicState::active: return [self idle:@"Wake word paused"];
         case MicState::unknown: return [self idle:@"Checking Skydive microphone…"];
         case MicState::idle: break;
     }
@@ -207,7 +261,7 @@ static void askForAccessibility() {
         _testOnce = NO;
         if (now() < _testDeadline) [self test:nil];
     }
-    [self show:[NSString stringWithFormat:@"“%@” • %@", [prefs() stringForKey:@"WakeWord"], device.localizedName]
+    [self show:[NSString stringWithFormat:@"Wake word ready • “%@” • %@", [prefs() stringForKey:@"WakeWord"], device.localizedName]
         listening:YES];
 }
 
@@ -219,6 +273,7 @@ static void askForAccessibility() {
                              !unlockedConsole(), !source.error && source.device.connected,
                              AXIsProcessTrusted(), chatOpen(), [_voice readState])) return;
     _lastTrigger = now();
+    [self indicate:MicState::unknown];
     __weak App *weakSelf = self;
     [_voice beginWhile:^BOOL{
         App *app = weakSelf;
@@ -256,8 +311,8 @@ static void askForAccessibility() {
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [menu removeAllItems];
-    [self item:@"Hey Skydive" inMenu:menu action:NULL];
-    [self item:_status ?: @"Starting…" inMenu:menu action:NULL];
+    _voiceLine = [self item:_voiceStatus inMenu:menu action:NULL];
+    _helperLine = [self item:_status ?: @"Starting…" inMenu:menu action:NULL];
     if (_voice.result) [self item:[@"Last wake • " stringByAppendingString:_voice.result] inMenu:menu action:NULL];
     [menu addItem:NSMenuItem.separatorItem];
     if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] != AVAuthorizationStatusAuthorized)

@@ -3,6 +3,25 @@
 #include <cassert>
 #include <cstdio>
 
+// Compile-time checks. No microphone, app, or Accessibility session required.
+namespace {
+constexpr auto active = MicState::active, idle = MicState::idle, unknown = MicState::unknown;
+constexpr auto start = VoiceAction::start, stop = VoiceAction::stop, missing = VoiceAction::unavailable;
+constexpr MicState dot(MicState audio, VoiceAction action, bool running = true, bool pending = false) {
+    return indicatorState(effectiveMic(audio, action), running, action, pending);
+}
+static_assert(dot(active, start) == active);
+static_assert(dot(active, missing, false) == active);
+static_assert(dot(idle, stop) == active);
+static_assert(dot(unknown, stop) == active);
+static_assert(dot(idle, start) == idle);
+static_assert(dot(idle, missing, false) == idle);
+static_assert(dot(idle, missing) == unknown);
+static_assert(dot(unknown, start) == unknown);
+static_assert(dot(idle, start, true, true) == unknown);
+static_assert(dot(active, start, true, true) == active);
+}
+
 int main() {
     @autoreleasepool {
         const Activation wake{100};

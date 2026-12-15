@@ -1,6 +1,6 @@
 # What the tests cover
 
-The following results come from a single Apple silicon Mac running macOS 26.1. These are synthetic regression checks, not an estimate of accuracy across people or rooms.
+The following results come from the upstream project on a single Apple silicon Mac running macOS 26.1. These are synthetic regression checks, not an estimate of accuracy across people or rooms.
 
 ## Reproduce
 
@@ -24,11 +24,13 @@ The earlier “Computer” detector fired on 13 of the 18 similar clips in each 
 
 Use a non-sensitive desktop and a quiet room. The following checks need a Mac with Skydive access.
 
-1. Minimize Skydive, say “Computer,” then pause. Confirm voice starts. If the panel opens in text mode, check the last result in the waveform menu. The helper must never press a keyboard shortcut.
+1. Minimize Skydive, say “Computer,” then pause. Confirm voice starts. If the panel opens in text mode, check the last result in the dot menu. The helper must never press a keyboard shortcut.
 2. While Skydive listens, check the helper menu for **Wake word paused**. Saying “Computer” again should leave the panel alone. Skydive can still hear your speech.
-3. Tell Skydive “stop listening.” Wait for the waveform to fill again, then repeat step 1. If the helper remains paused, Skydive may still hold the audio stream.
+3. Tell Skydive “stop listening.” Wait for the dot to turn gray and the menu to report **Wake word ready**, then repeat step 1. If the helper remains paused, Skydive may still hold the audio stream.
 4. Check that **Pause Listening**, quitting ChatGPT, locking the Mac and disconnecting a pinned input each stop detection. Test again after resuming.
 5. Try normal conversation and background TV. If you see unwanted activations, change sensitivity, pick a different phrase or pause the helper.
+6. Choose **Pause Listening**. Start and mute voice manually in Skydive. Verify that the dot still switches between green and gray while wake detection stays paused.
+7. Check that unreadable controls with Skydive open and no direct input evidence produce an amber ring. Verify the tooltip and menu bar label with VoiceOver.
 
 The app checks the voice controls and microphone input. A text-only task can still be active while the mic is off. The local helper cannot confirm that a particular voice command was understood or that usage has ended.
 

@@ -22,9 +22,17 @@ static inline VoiceAction voiceAction(NSString *label) {
 // Skydive can capture through a macOS audio service. A per-process idle
 // reading alone cannot override an explicit Stop Voice or Mute action.
 // Never attribute a shared system service's input to Skydive.
-static inline MicState effectiveMic(MicState audio, VoiceAction action) {
+static constexpr MicState effectiveMic(MicState audio, VoiceAction action) {
     if (action == VoiceAction::stop || audio == MicState::active) return MicState::active;
     return audio;
+}
+
+// A shared audio service may hide an active stream. If Skydive is open
+// without a readable control, do not promise that the microphone is off.
+static constexpr MicState indicatorState(MicState state, bool running, VoiceAction action, bool pending) {
+    if (state == MicState::active) return MicState::active;
+    if (pending || (running && action == VoiceAction::unavailable)) return MicState::unknown;
+    return state;
 }
 
 // Only a positive state change confirms a start. A successful AXPress is
@@ -49,5 +57,6 @@ struct WakeRequest {
 - (void)beginWhile:(BOOL (^)(void))valid completion:(void (^)(void))completion;
 - (void)cancel;
 - (MicState)readState;
+@property (nonatomic, readonly) MicState indicator;
 @property (nonatomic, readonly) NSString *diagnostic;
 @end
