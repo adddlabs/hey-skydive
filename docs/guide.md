@@ -42,6 +42,14 @@ On first launch, choose **Enable Listening** or **Keep Paused**. With ChatGPT ru
 
 To uninstall, disable **Open at Login**, quit from the menu bar dot, delete the app and remove its permission entries.
 
+## Usage readings
+
+While the desktop is unlocked, the helper requests the signed-in account’s allowance through the [Codex app server](https://developers.openai.com/codex/app-server/). The request runs in the background even if wake-word detection is paused. It launches the OpenAI-signed Codex executable bundled in ChatGPT under `/Applications` and asks for `account/rateLimits/read`. The CLI may contact OpenAI using its existing sign-in. The helper does not read credentials, request a reset or send audio in this lookup. It keeps usage readings in memory.
+
+A missing CLI, an unexpected signature, a failed request or a missing weekly window produces a dash. Compare the result with ChatGPT Settings → Usage for the same account. The update interval runs from the start of each request. Use **Refresh Usage** for an earlier reading.
+
+A new listening session starts with a fresh reading, ignoring the previous idle sample. The second reading shows the drop in the weekly allowance in percentage points (pp). A short session can finish before two readings arrive. The counter disappears on mute. Locking, sleep, switching users or losing the microphone state for five seconds ends the measurement. A weekly reset starts a new baseline. The indicator does not automatically mute Skydive.
+
 ## Privacy and permissions
 
 The helper processes microphone buffers in memory with [sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/kws/index.html). It doesn't save audio, transcribe conversations, send audio over the network or read screen contents. Preferences such as the selected microphone and phrase are stored on this Mac. ChatGPT handles the session after activation under its own settings and data policies.

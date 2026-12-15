@@ -37,3 +37,17 @@ The app checks the voice controls and microphone input. A text-only task can sti
 ## Local integration diagnostics
 
 An explicit launch with `--diagnostics` writes the current listener status, a classification of the voice control and the most recent result to local user defaults. Normal quit clears these fields. The optional `--test-voice` launch argument requests one real activation once capture is ready during the first eight seconds. It requires prior setup and all the usual permission and state checks. Neither option is used at login.
+
+## Usage tests for version 1.4
+
+The standalone test uses synthetic account readings and a local mock process. It does not start the menu bar app or open the microphone.
+
+```sh
+mkdir -p .build
+clang++ -std=c++17 -fobjc-arc Tests/usage.mm -framework Foundation -framework Security -o .build/usage-test
+.build/usage-test
+```
+
+Optional checks on a Mac with ChatGPT installed use `CHECK_CLI_SIGNATURE=1 .build/usage-test` to validate the CLI signature or `CHECK_LIVE_USAGE=1 .build/usage-test` to fetch current percentages with a signed-in account.
+
+For a live UI check, compare the weekly number to Settings → Usage. Verify that the second field appears on activation, populates at the next successful refresh, and clears on mute. Check that the gray dot still shows the weekly number. Verify that **Refresh Usage** updates the timestamp without changing microphone state.

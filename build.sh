@@ -54,7 +54,7 @@ libs=("$work"/lib/lib/*.a -framework Foundation -framework Accelerate -framework
 clang++ "${flags[@]}" ../Tests/check.cpp "${libs[@]}" -o check
 clang++ "${flags[@]}" -fobjc-arc -Wall ../Sources/*.mm "${libs[@]}" \
   -framework Cocoa -framework ApplicationServices -framework AVFoundation -framework CoreMedia -framework CoreAudio \
-  -framework IOKit -framework ServiceManagement -o "$app/Contents/MacOS/HeySkydive"
+  -framework IOKit -framework Security -framework ServiceManagement -o "$app/Contents/MacOS/HeySkydive"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 if [[ -L "$name" || ( -e "$name" && ! -f "$name/Contents/MacOS/HeySkydive" ) ]]; then

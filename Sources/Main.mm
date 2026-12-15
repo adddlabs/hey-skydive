@@ -3,6 +3,7 @@
 #import <IOKit/IOKitLib.h>
 #import <CoreAudio/CoreAudio.h>
 #import "Listener.h"
+#import "Usage.h"
 #import "VoiceControl.h"
 #import <ApplicationServices/ApplicationServices.h>
 #include "Detector.hpp"
@@ -74,6 +75,8 @@ static void askForAccessibility() {
     NSString *_status, *_voiceStatus;
     NSMenuItem *_voiceLine, *_helperLine;
     MicState _displayed;
+    UsageTracker _usage;
+    NSMenuItem *_weekLine, *_shortLine, *_sessionLine, *_updatedLine, *_refreshLine;
     VoiceControl *_voice;
     BOOL _diagnostics, _testOnce;
     double _testDeadline;
@@ -92,7 +95,8 @@ static void askForAccessibility() {
     [prefs() removeObjectForKey:@"VoiceCheck"];
     [prefs() removeObjectForKey:@"VoiceResult"];
     _sessions = dispatch_queue_create("skydive.sessions", DISPATCH_QUEUE_SERIAL);
-    _icon = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    _icon = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    _icon.button.imagePosition = NSImageLeft;
     _icon.menu = [NSMenu new];
     _icon.menu.delegate = self;
     [self indicate:MicState::unknown];
@@ -143,8 +147,94 @@ static void askForAccessibility() {
     if (old) dispatch_async(_sessions, ^{ [old stop]; });
 }
 
+static NSString *timeLabel(double timestamp) {
+    if (!timestamp) return @"—";
+    return [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:timestamp]
+                                         dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle];
+}
+
+static NSString *windowLabel(NSString *name, UsageWindow window) {
+    if (window.left < 0) return [name stringByAppendingString:@"  —"];
+    NSString *reset = window.reset ? [@"  ·  Resets " stringByAppendingString:timeLabel(window.reset)] : @"";
+    return [NSString stringWithFormat:@"%@  %d%% left%@", name, window.left, reset];
+}
+
+- (void)renderUsage {
+    auto week = _usage.sample.week;
+    NSString *remaining = week.left >= 0 ? [NSString stringWithFormat:@"%d%%",week.left] : @"—";
+    NSString *session = @"";
+    BOOL listening = _displayed == MicState::active && _usage.active;
+    if (listening) {
+        if (_usage.drop < 0) session = @"  ·  —";
+        else if (!_usage.drop) session = @"  ·  0 pp";
+        else session = [NSString stringWithFormat:@"  ·  −%d pp",_usage.drop];
+    }
+    NSString *title = [remaining stringByAppendingString:session];
+    NSFont *font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
+    NSMutableAttributedString *label = [[NSMutableAttributedString alloc] initWithString:title
+        attributes:@{NSFontAttributeName:font}];
+    if (week.left >= 0 && week.left < 25) {
+        [label addAttribute:NSForegroundColorAttributeName
+                      value:week.left < 10 ? NSColor.systemRedColor : NSColor.systemOrangeColor
+                      range:NSMakeRange(0, remaining.length)];
+    }
+    _icon.button.attributedTitle = label;
+    _weekLine.title = windowLabel(@"Weekly",week);
+    _shortLine.hidden = _usage.sample.fiveHours.left < 0;
+    _shortLine.title = windowLabel(@"5 hours",_usage.sample.fiveHours);
+    _sessionLine.hidden = !listening;
+    _sessionLine.title = _usage.drop < 0 ? @"This session  ·  Waiting for readings" :
+        [NSString stringWithFormat:@"This session  ·  %d percentage point%@ used across account",
+            _usage.drop, _usage.drop == 1 ? @"" : @"s"];
+    _updatedLine.title = [@"Last successful refresh  ·  " stringByAppendingString:timeLabel(_usage.lastSuccess)];
+    _refreshLine.title = _usage.busy ? @"Refreshing…" : @"Refresh Usage";
+    _refreshLine.enabled = !_usage.busy && !_usage.suspended;
+    [self updateDescription];
+}
+
+- (void)pollUsage:(BOOL)suspended {
+    double timestamp = NSDate.date.timeIntervalSince1970;
+    unsigned previous = _usage.generation;
+    _usage.transition(_displayed, suspended, timestamp);
+    auto &sample = _usage.sample;
+    bool expired = (sample.week.left >= 0 && !sample.week.valid(timestamp)) ||
+                   (sample.fiveHours.left >= 0 && !sample.fiveHours.valid(timestamp));
+    if (expired) {
+        if (!sample.week.valid(timestamp)) {
+            sample.week = {};
+            _usage.drop = -1;
+        }
+        if (!sample.fiveHours.valid(timestamp)) sample.fiveHours = {};
+        _usage.due = 0;
+    }
+    if (!_usage.start(timestamp)) {
+        if (previous != _usage.generation || expired) [self renderUsage];
+        return;
+    }
+    [self renderUsage];
+    unsigned request = _usage.generation;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        @autoreleasepool {
+            UsageSample result = readLimits();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self->_usage.finish(request, result, NSDate.date.timeIntervalSince1970);
+                [self renderUsage];
+            });
+        }
+    });
+}
+
+- (void)refreshUsage:(id)sender {
+    if (_usage.busy || _usage.suspended) return;
+    _usage.due = 0;
+    [self refresh];
+}
+
 - (void)updateDescription {
     NSString *description = [NSString stringWithFormat:@"%@ • %@", _voiceStatus, _status ?: @"Starting…"];
+    description = [description stringByAppendingFormat:@" • %@",windowLabel(@"Weekly",_usage.sample.week)];
+    if (_displayed == MicState::active && _usage.active && _usage.drop >= 0)
+        description = [description stringByAppendingFormat:@" • Session change across account: %d percentage points",_usage.drop];
     _voiceLine.title = _voiceStatus;
     _helperLine.title = _status ?: @"Starting…";
     _icon.button.toolTip = description;
@@ -185,7 +275,7 @@ static void askForAccessibility() {
     }];
     [image setTemplate:NO];
     _icon.button.image = image;
-    [self updateDescription];
+    [self renderUsage];
 }
 
 - (void)show:(NSString *)text listening:(BOOL)live {
@@ -203,6 +293,7 @@ static void askForAccessibility() {
 - (void)refresh {
     if (_locked || _asleep || _inactive || !unlockedConsole()) {
         [self indicate:MicState::unknown];
+        [self pollUsage:YES];
         return [self idle:@"Waiting for unlock"];
     }
     // Pausing the local wake word does not mute Skydive. Keep the
@@ -211,6 +302,7 @@ static void askForAccessibility() {
     if (paused) [self stop];
     MicState state = [_voice readState];
     [self indicate:_voice.indicator];
+    [self pollUsage:NO];
     if (paused) return [self show:@"Wake word paused" listening:NO];
     if (!chatOpen()) return [self idle:@"Waiting for ChatGPT"];
     AVAuthorizationStatus mic = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
@@ -314,6 +406,13 @@ static void askForAccessibility() {
     _voiceLine = [self item:_voiceStatus inMenu:menu action:NULL];
     _helperLine = [self item:_status ?: @"Starting…" inMenu:menu action:NULL];
     if (_voice.result) [self item:[@"Last wake • " stringByAppendingString:_voice.result] inMenu:menu action:NULL];
+    [menu addItem:NSMenuItem.separatorItem];
+    _weekLine = [self item:@"" inMenu:menu action:NULL];
+    _shortLine = [self item:@"" inMenu:menu action:NULL];
+    _sessionLine = [self item:@"" inMenu:menu action:NULL];
+    _updatedLine = [self item:@"" inMenu:menu action:NULL];
+    _refreshLine = [self item:@"" inMenu:menu action:@selector(refreshUsage:)];
+    [self renderUsage];
     [menu addItem:NSMenuItem.separatorItem];
     if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] != AVAuthorizationStatusAuthorized)
         [self item:@"Allow Microphone…" inMenu:menu action:@selector(privacy:)].representedObject = @"Microphone";

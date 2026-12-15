@@ -16,7 +16,21 @@ This fork of [Hey Skydive](https://github.com/casperamy/hey-skydive) replaces th
 | Smaller gray dot | Skydive appears idle or closed. The local wake word may still be listening. |
 | Amber ring | A start is pending or the helper cannot confirm the microphone state. Check Skydive directly. |
 
-The dot updates about once a second while the desktop is unlocked, even when wake detection is paused. It cannot measure credits or detect usage from typed tasks. To prevent a new voice session while away, pause the helper and mute Skydive separately.
+The dot updates about once a second while the desktop is unlocked, even when wake detection is paused. To prevent a new voice session while away, pause the helper and mute Skydive separately.
+
+## Weekly allowance and session usage
+
+In version 1.4 the number beside the dot is the weekly allowance remaining. It turns orange below 25% and red below 10%. Open the menu for reset times, the five-hour allowance when available, the last successful refresh and **Refresh Usage**.
+
+| Example | Meaning |
+| --- | --- |
+| Gray dot · 78% | 78% of the week remains. |
+| Green dot · 78% · — | Listening started. Waiting for two readings. |
+| Green dot · 76% · −2 pp | The account used 2 percentage points since the first listening reading. |
+
+The counter measures the change in the shared allowance. Concurrent ChatGPT and Codex tasks can contribute. Whole-percent reporting can hide small changes and updates may arrive late. This cannot identify Skydive-only costs or measure purchased credits.
+
+The helper checks at session boundaries, every minute while listening and every five minutes while idle. A dash means the reading is unavailable. [Details and privacy](docs/guide.md#usage-readings).
 
 ## Install
 
