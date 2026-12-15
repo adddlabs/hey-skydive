@@ -1,0 +1,37 @@
+# What the tests cover
+
+The following results come from a single Apple silicon Mac running macOS 26.1. These are synthetic regression checks, not an estimate of accuracy across people or rooms.
+
+## Reproduce
+
+Run `./build.sh` and `./Tests/run.sh` from the project root. The script generates 270 local WAV files with six macOS voices and caches them in `.build/trials`. It runs each clip through two phrase settings twice, first clean and then with attenuation, synthetic reflections and noise. It uses Balanced sensitivity. Voice availability and synthesis can vary across macOS versions.
+
+| Test | Clean | Simulated room |
+| --- | ---: | ---: |
+| “Computer” detected | 6/6 | 6/6 |
+| False activations on “computers,” “compute,” “commuter” | 4/18 | 4/18 |
+| Other clips triggering “Computer” | 0/246 | 0/246 |
+| “Hey Sky” detected | 18/18 | 18/18 |
+| “Hey Sky” followed immediately by a command | 12/12 | 10/12 |
+| Activations on similar phrases including “Hey Skydive” | 27/54 | 29/54 |
+| Other clips triggering “Hey Sky” | 0/186 | 0/186 |
+
+The earlier “Computer” detector fired on 13 of the 18 similar clips in each condition. Competing token sequences and a slightly longer wait for the word ending reduced that to four. All four remaining false triggers were “computers.” These same six voices informed the tuning. An additional informal check with four other synthetic voices detected “Computer” in three of four clean clips and one of four noisy clips. Speaking clearly and leaving a pause after the wake word helps separate it from the next command. Speech containing the actual word can activate the helper.
+
+[Voice control tests](../Tests/voice.mm) cover start and stop labels, hidden panels, visible controls, unknown states, expired requests, stale detections, permission loss, changed sessions, inactive desktops and duplicate suppression. They send no events to Skydive. They include a regression check for an active Stop Voice control when per-process audio looks idle. The separate live checks below require an installed copy.
+
+## Live checks before relying on a build
+
+Use a non-sensitive desktop and a quiet room. The following checks need a Mac with Skydive access.
+
+1. Minimize Skydive, say “Computer,” then pause. Confirm voice starts. If the panel opens in text mode, check the last result in the waveform menu. The helper must never press a keyboard shortcut.
+2. While Skydive listens, check the helper menu for **Wake word paused**. Saying “Computer” again should leave the panel alone. Skydive can still hear your speech.
+3. Tell Skydive “stop listening.” Wait for the waveform to fill again, then repeat step 1. If the helper remains paused, Skydive may still hold the audio stream.
+4. Check that **Pause Listening**, quitting ChatGPT, locking the Mac and disconnecting a pinned input each stop detection. Test again after resuming.
+5. Try normal conversation and background TV. If you see unwanted activations, change sensitivity, pick a different phrase or pause the helper.
+
+The app checks the voice controls and microphone input. A text-only task can still be active while the mic is off. The local helper cannot confirm that a particular voice command was understood or that usage has ended.
+
+## Local integration diagnostics
+
+An explicit launch with `--diagnostics` writes the current listener status, a classification of the voice control and the most recent result to local user defaults. Normal quit clears these fields. The optional `--test-voice` launch argument requests one real activation once capture is ready during the first eight seconds. It requires prior setup and all the usual permission and state checks. Neither option is used at login.
