@@ -58,11 +58,21 @@ This option defaults to off. Version 1.5.1 does not inherit the older auto-mute 
 
 ## Usage readings
 
-While the desktop is unlocked, the helper requests the signed-in account’s allowance through the [Codex app server](https://developers.openai.com/codex/app-server/). The request runs in the background even if wake-word detection is paused. It launches the OpenAI-signed Codex executable bundled in ChatGPT under `/Applications` and asks for `account/rateLimits/read`. The CLI may contact OpenAI using its existing sign-in. The helper does not read credentials, request a reset or send audio in this lookup. It keeps usage readings in memory.
+While the desktop is unlocked, the helper requests the signed-in account’s allowance through the [Codex app server](https://developers.openai.com/codex/app-server/). The request runs in the background even if wake-word detection is paused. It launches the OpenAI-signed Codex executable bundled in ChatGPT under `/Applications` and asks for `account/rateLimits/read`. The CLI may contact OpenAI using its existing sign-in. The helper does not read credentials, request a reset or send audio in this lookup. Raw allowance readings stay in memory. The helper saves a summary of each listening session locally.
 
 A missing CLI, an unexpected signature, a failed request or a missing weekly window produces a dash. Compare the result with ChatGPT Settings → Usage for the same account. The update interval runs from the start of each request. Use **Refresh Usage** for an earlier reading.
 
 A new listening session starts with a fresh reading, ignoring the previous idle sample. The second reading shows the drop in the weekly allowance as a percentage of the full weekly allowance. A short session can finish before two readings arrive. The counter disappears when voice stops. Locking, sleep, switching users or losing the microphone state for five seconds ends the measurement. A weekly reset starts a new baseline.
+
+## Usage History
+
+Open the menu bar dot for **Last session** and select **Usage History…** for start and end times, duration, the percentage of the weekly allowance used across the account and measurement status. The first weekly reading after activation sets the baseline. The idle refresh immediately after a confirmed stop finishes the measurement, including for sessions under a minute. A new session invalidates any outstanding stop refresh.
+
+- **0%** means there was no visible change at whole-percent precision. A dash means there were too few comparable readings. Other activity on the account can contribute, and delayed charges can be missed.
+- **Partial** means a reading at a boundary was unavailable, superseded or separated by a reset. Measured portions on either side of a reset are added without subtracting across the reset.
+- **Interrupted** means observation ended without a confirmed stop. Examples include locking the Mac, losing microphone status, or quitting the helper. An unexpected exit preserves the most recent checkpoint, normally within 30 seconds. A later observation starts a separate row.
+
+History starts with version 1.6. The helper stores times, duration, measured percentage and status in `~/Library/Application Support/Hey Skydive/Sessions.sqlite` until removed. It stores no account identifier, audio, transcripts or task details. The log covers this Mac user across sign-ins. Quit Hey Skydive before removing the database to clear history.
 
 ## Privacy and permissions
 

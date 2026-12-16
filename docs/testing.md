@@ -57,3 +57,15 @@ For a live UI check, compare the weekly number to Settings → Usage. Verify tha
 The offline clock tests in `Tests/run.sh` cover the five-minute threshold, speech resets and missing or delayed frames. To exercise the Apple classifier as well, pass a 16 kHz mono speech WAV to `.build/speech-test` after compiling it. The classifier check feeds 305 seconds of generated silence, the supplied speech and three seconds of silence. Neither test opens the microphone.
 
 For a live check, enable auto-stop on a quiet, unlocked Mac with the same input selected in both apps. Start Skydive and verify that speech resets the countdown near expiry. Leave the room quiet for five minutes and check for a gray dot and a return to wake-word detection. Only explicit voice-stop controls qualify. A Mute-only UI must keep listening with a warning. An Unmute-only response after a press must not turn the indicator gray or rearm wake detection. Disable auto-stop and confirm the countdown stops. Live testing uses account allowance.
+
+## Session history checks for version 1.6
+
+Run the following offline. Tests use a temporary database and synthetic allowance readings.
+
+```sh
+mkdir -p .build
+clang++ -std=c++17 -fobjc-arc -ISources Tests/history.mm Sources/History.mm -framework Foundation -lsqlite3 -o .build/history-test
+.build/history-test
+```
+
+Open **Usage History…** before the first session and check the empty state. During the next normal voice session verify the duration advances, then stop and check the final row and menu summary agree. Reopen the window after restarting the helper to check persistence. No new session should appear from opening history or refreshing while idle.

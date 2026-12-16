@@ -32,6 +32,10 @@ The counter measures the change in the shared allowance. Concurrent ChatGPT and 
 
 The helper checks at session boundaries, every minute while listening and every five minutes while idle. A dash means the reading is unavailable. [Details and privacy](docs/guide.md#usage-readings).
 
+## Usage History
+
+Open the menu bar dot to see the last session’s duration and percentage of the weekly allowance used. Choose **Usage History…** for a chronological log with the latest session first, including any current session. Times and measured percentages stay on this Mac. Recording begins with version 1.6. [How measurements work](docs/guide.md#usage-history).
+
 ## Optional five-minute auto-stop
 
 Select **Stop listening after 5 min without speech** from the menu bar dot. This is off by default. The helper uses its selected microphone and Apple Sound Analysis locally while Skydive listens. Speech restarts the countdown in the menu. After five minutes without detected speech the helper looks for **Stop Voice**, **Stop Voice Mode** or **Stop Listening**. It never falls back to Mute, Stop Skydive or Quit. Check the menu if the dot remains green or amber. Other tasks may still use your allowance.

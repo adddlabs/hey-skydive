@@ -3,7 +3,7 @@
 #import <IOKit/IOKitLib.h>
 #import <CoreAudio/CoreAudio.h>
 #import "Listener.h"
-#import "Usage.h"
+#import "HistoryWindow.h"
 #import "SpeechMonitor.h"
 #import "VoiceControl.h"
 #import <ApplicationServices/ApplicationServices.h>
@@ -77,6 +77,9 @@ static void askForAccessibility() {
     NSMenuItem *_voiceLine, *_helperLine;
     MicState _displayed;
     UsageTracker _usage;
+    History _history;
+    HistoryWindow *_historyWindow;
+    NSMenuItem *_lastLine, *_historyLine;
     NSMenuItem *_weekLine, *_shortLine, *_sessionLine, *_updatedLine, *_refreshLine;
     VoiceControl *_voice;
     BOOL _diagnostics, _testOnce;
@@ -88,6 +91,13 @@ static void askForAccessibility() {
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     [prefs() registerDefaults:@{@"WakeWord": @(words[0].name), @"Sensitivity": @(levels[0].name)}];
+    NSURL *support = [NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory
+        inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];
+    NSURL *folder = [support URLByAppendingPathComponent:@"Hey Skydive" isDirectory:YES];
+    if (folder && [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES
+        attributes:@{NSFilePosixPermissions:@0700} error:nil])
+        _history.open([folder URLByAppendingPathComponent:@"Sessions.sqlite"]);
+    else _history.failed = true;
     _voice = [VoiceControl new];
     NSArray *args = NSProcessInfo.processInfo.arguments;
     _diagnostics = [args containsObject:@"--diagnostics"];
@@ -187,6 +197,9 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     _sessionLine.hidden = !listening;
     _sessionLine.title = _usage.drop < 0 ? @"This session  ·  Waiting for readings" :
         [NSString stringWithFormat:@"This session  ·  %d%% of weekly allowance used across account",_usage.drop];
+    _lastLine.title = lastSessionLabel(_history);
+    _historyLine.title = _history.failed ? @"Usage History… (storage error)" : @"Usage History…";
+    if (_historyWindow.window.visible) [_historyWindow update:_history];
     _updatedLine.title = [@"Last successful refresh  ·  " stringByAppendingString:timeLabel(_usage.lastSuccess)];
     _refreshLine.title = _usage.busy ? @"Refreshing…" : @"Refresh Usage";
     _refreshLine.enabled = !_usage.busy && !_usage.suspended;
@@ -197,6 +210,8 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     double timestamp = NSDate.date.timeIntervalSince1970;
     unsigned previous = _usage.generation;
     _usage.transition(_displayed, suspended, timestamp);
+    _history.observe(_usage, _displayed, timestamp, now());
+    if (_historyWindow.window.visible && _usage.active) [_historyWindow update:_history];
     auto &sample = _usage.sample;
     bool expired = (sample.week.left >= 0 && !sample.week.valid(timestamp)) ||
                    (sample.fiveHours.left >= 0 && !sample.fiveHours.valid(timestamp));
@@ -218,11 +233,21 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
         @autoreleasepool {
             UsageSample result = readLimits();
             dispatch_async(dispatch_get_main_queue(), ^{
-                self->_usage.finish(request, result, NSDate.date.timeIntervalSince1970);
+                double wall = NSDate.date.timeIntervalSince1970;
+                self->_usage.finish(request, result, wall);
+                self->_history.reading(request, result.week, wall, now());
                 [self renderUsage];
             });
         }
     });
+}
+
+- (void)openHistory:(id)sender {
+    if (!_historyWindow) _historyWindow = [HistoryWindow new];
+    [_historyWindow update:_history];
+    [NSApp activate];
+    [_historyWindow showWindow:sender];
+    [_historyWindow.window makeKeyAndOrderFront:nil];
 }
 
 - (void)refreshUsage:(id)sender {
@@ -459,6 +484,8 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     _weekLine = [self item:@"" inMenu:menu action:NULL];
     _shortLine = [self item:@"" inMenu:menu action:NULL];
     _sessionLine = [self item:@"" inMenu:menu action:NULL];
+    _lastLine = [self item:@"" inMenu:menu action:NULL];
+    _historyLine = [self item:@"Usage History…" inMenu:menu action:@selector(openHistory:)];
     _updatedLine = [self item:@"" inMenu:menu action:NULL];
     _refreshLine = [self item:@"" inMenu:menu action:@selector(refreshUsage:)];
     [self renderUsage];
@@ -542,6 +569,9 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
 
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
 - (void)applicationWillTerminate:(NSNotification *)note {
+    double wall = NSDate.date.timeIntervalSince1970;
+    _usage.transition(MicState::unknown, true, wall);
+    _history.observe(_usage, MicState::unknown, wall, now());
     [self stop];
     for (NSString *key in @[@"Status", @"VoiceCheck", @"VoiceResult"]) [prefs() removeObjectForKey:key];
 }

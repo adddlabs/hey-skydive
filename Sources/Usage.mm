@@ -85,7 +85,7 @@ static UsageSample query(NSURL *executable, double timeout) {
     UsageSample sample;
     double deadline = uptime() + timeout;
     NSMutableData *buffer = [NSMutableData data];
-    NSDictionary *client = @{@"name":@"hey_skydive", @"version":@"1.5.1"};
+    NSDictionary *client = @{@"name":@"hey_skydive", @"version":@"1.6"};
     if (sendMessage(writer, @{@"id":@1, @"method":@"initialize", @"params":@{@"clientInfo":client}}) &&
         reply(reader, buffer, @1, deadline) &&
         sendMessage(writer, @{@"method":@"initialized"}) &&
