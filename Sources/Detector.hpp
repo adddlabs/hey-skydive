@@ -1,5 +1,6 @@
 #pragma once
 #include "c-api.h"
+#include "WakeFilter.hpp"
 #include <string>
 #include <stdexcept>
 
@@ -38,8 +39,12 @@ inline constexpr Tuning levels[] = {
 class Detector {
     const SherpaOnnxKeywordSpotter *model = nullptr;
     const SherpaOnnxOnlineStream *stream = nullptr;
+    WakeFilter filter;
+    bool isolate;
 public:
-    explicit Detector(std::string dir, WakeWord word = words[0], Tuning tuning = levels[0]) {
+    WakeMetrics metrics;
+    explicit Detector(std::string dir, WakeWord word = words[0], Tuning tuning = levels[0],
+                      bool requirePause = true) : isolate(requirePause && std::strcmp(word.name,"Computer")==0) {
         auto enc = dir + "/encoder.onnx", dec = dir + "/decoder.onnx";
         auto join = dir + "/joiner.onnx", tokens = dir + "/tokens.txt";
         SherpaOnnxKeywordSpotterConfig c{};
@@ -76,8 +81,12 @@ public:
         if (!fresh) throw std::runtime_error("Could not create fresh stream");
         SherpaOnnxDestroyOnlineStream(stream);
         stream = fresh;
+        filter = {};
+        metrics = {};
     }
     bool feed(const float *samples, int count, int rate = 16000) {
+        metrics = {};
+        if (isolate) filter.add(samples,count);
         SherpaOnnxOnlineStreamAcceptWaveform(stream, rate, samples, count);
         bool hit = false;
         while (SherpaOnnxIsKeywordStreamReady(model, stream)) {
@@ -85,7 +94,14 @@ public:
             auto result = SherpaOnnxGetKeywordResult(model, stream);
             if (!result) continue;
             if (result->keyword && *result->keyword) {
-                if (std::strcmp(result->keyword, "ignore") != 0) hit = true;
+                if (!hit && std::strcmp(result->keyword, "ignore") != 0) {
+                    metrics = isolate ? filter.evaluate() : WakeMetrics{WakeDecision::pass};
+                    if (result->timestamps && result->count > 1) {
+                        float span = result->timestamps[result->count-1] - result->timestamps[0];
+                        if (span >= 0 && span < 10) metrics.spanMs = std::lround(span*1000);
+                    }
+                    hit = metrics.accepted();
+                }
                 SherpaOnnxResetKeywordStream(model, stream);
             }
             SherpaOnnxDestroyKeywordResult(result);

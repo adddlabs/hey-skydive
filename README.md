@@ -36,6 +36,12 @@ The helper checks at session boundaries, every minute while listening and every 
 
 Open the menu bar dot to see the last session’s duration and percentage of the weekly allowance used. Choose **Usage History…** for a chronological log with the latest session first, including any current session. Times and measured percentages stay on this Mac. Recording begins with version 1.6. [How measurements work](docs/guide.md#usage-history).
 
+## Reducing false starts in 1.7
+
+**Require a pause around “Computer”** is enabled by default for that wake word. Say it on its own and wait for green before your command. Turn the option off in the menu to restore the previous behavior. The filter can miss intentional calls and cannot tell who spoke.
+
+In **Usage History…**, select a session to see the associated detection and choose **Mark False Activation** or undo the flag. The **Activations** tab also shows attempts the helper blocked. This local log includes timestamps, the selected phrase, input device name, sensitivity, timing measurements and the outcome. No audio or transcripts are stored. [Details and limitations](docs/guide.md#activation-history).
+
 ## Optional five-minute auto-stop
 
 Select **Stop listening after 5 min without speech** from the menu bar dot. This is off by default. The helper uses its selected microphone and Apple Sound Analysis locally while Skydive listens. Speech restarts the countdown in the menu. After five minutes without detected speech the helper looks for **Stop Voice**, **Stop Voice Mode** or **Stop Listening**. It never falls back to Mute, Stop Skydive or Quit. Check the menu if the dot remains green or amber. Other tasks may still use your allowance.

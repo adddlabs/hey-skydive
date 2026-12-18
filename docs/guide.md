@@ -74,6 +74,14 @@ Open the menu bar dot for **Last session** and select **Usage History…** for s
 
 History starts with version 1.6. The helper stores times, duration, measured percentage and status in `~/Library/Application Support/Hey Skydive/Sessions.sqlite` until removed. It stores no account identifier, audio, transcripts or task details. The log covers this Mac user across sign-ins. Quit Hey Skydive before removing the database to clear history.
 
+## Activation history
+
+Starting with 1.7, **Usage History… → Activations** shows wake-word matches and test attempts received by the helper, including attempts blocked before voice starts. Select a row for its local detection time, selected phrase, microphone name, sensitivity and result. The time refers to the audio callback that detected the match. It is displayed to milliseconds, with accuracy limited by audio buffering and inference. Token span measures elapsed time between the model’s first and last token estimates. It does not measure confidence. A dash indicates a missing or inapplicable measurement.
+
+A session is associated with a helper request only when Skydive starts within four seconds after the helper submits Start Voice. This timing is evidence of a possible link. Simultaneous manual starts can still be misattributed. Other sessions, including those predating the update, show **Other / unknown**. The menu test and developer voice test share the test path. A flag marks a recorded session for later review and can be undone. Flags do not change the detector or remove usage. These details share the same local database and retention as session history. No audio, command text or transcript is added.
+
+With **Require a pause around “Computer”** enabled, a local filter checks for approximately 140 ms of quiet before the utterance and 150 ms after it. It uses the sound level of recent 10 ms frames and checks for a sustained hiss near the ending, such as the final S in “computers.” The quiet measurements are estimates from a rolling 1.8 second window. Noise, reverberation, fast speech or an unusually long word can affect results. An isolated word spoken by someone else or a recording can still activate voice. Disable the option to restore 1.6 detection. Other wake words are unchanged.
+
 ## Privacy and permissions
 
 The helper processes microphone buffers in memory with [sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/kws/index.html). It doesn't save audio, transcribe conversations, send audio over the network or read screen contents. Preferences such as the selected microphone and phrase are stored on this Mac. ChatGPT handles the session after activation under its own settings and data policies.

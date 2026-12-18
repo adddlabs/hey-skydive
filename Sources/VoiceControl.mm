@@ -120,7 +120,7 @@ static NSString *describe(VoiceTarget *target) {
     double _deadline, _settleUntil;
     NSUInteger _generation;
     BOOL (^_valid)(void);
-    void (^_completion)(void);
+    void (^_completion)(void), (^_submitted)(void);
 }
 
 - (MicState)readState {
@@ -159,6 +159,7 @@ static NSString *describe(VoiceTarget *target) {
     _pending = NO;
     _valid = nil;
     _completion = nil;
+    _submitted = nil;
 }
 
 - (void)finish:(NSString *)message {
@@ -168,7 +169,7 @@ static NSString *describe(VoiceTarget *target) {
     if (completion) completion();
 }
 
-- (void)beginWhile:(BOOL (^)(void))valid completion:(void (^)(void))completion {
+- (void)beginWhile:(BOOL (^)(void))valid submitted:(void (^)(void))submitted completion:(void (^)(void))completion {
     if (_pending) return;
     _generation++;
     _pending = YES;
@@ -176,20 +177,23 @@ static NSString *describe(VoiceTarget *target) {
     _result = nil;
     _valid = [valid copy];
     _completion = [completion copy];
+    _submitted = [submitted copy];
     _deadline = uptime()+4;
     _settleUntil = 0;
     [self advance];
 }
 
 - (void)advance {
-    if (!_pending || !_valid()) return [self cancel];
+    if (!_pending) return;
+    if (!_valid()) return [self finish:@"Cancelled"];
     MicState mic = skydiveMic();
     if (mic == MicState::active) return [self finish:@"Voice is on"];
     NSRunningApplication *app = skydive();
     VoiceTarget *target = nil;
     if (uptime() >= _settleUntil)
         target = findTarget(app);
-    if (!_pending || !_valid()) return [self cancel];
+    if (!_pending) return;
+    if (!_valid()) return [self finish:@"Cancelled"];
     WakeStep step = _request.next(skydiveMic(), target.enabled ? target.action : VoiceAction::unavailable,
                                   !target.visible || app.hidden, uptime() >= _deadline);
     switch (step) {
@@ -222,6 +226,7 @@ static NSString *describe(VoiceTarget *target) {
             AXError error = AXUIElementPerformAction(item,kAXPressAction);
             if (error != kAXErrorSuccess && error != kAXErrorCannotComplete)
                 return [self finish:@"Skydive declined Start Voice"];
+            if (_submitted) _submitted();
             break;
         }
         case WakeStep::wait: break;

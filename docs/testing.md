@@ -69,3 +69,15 @@ clang++ -std=c++17 -fobjc-arc -ISources Tests/history.mm Sources/History.mm -fra
 ```
 
 Open **Usage History…** before the first session and check the empty state. During the next normal voice session verify the duration advances, then stop and check the final row and menu summary agree. Reopen the window after restarting the helper to check persistence. No new session should appear from opening history or refreshing while idle.
+
+## Activation checks for version 1.7
+
+```sh
+mkdir -p .build
+clang++ -std=c++17 -fobjc-arc -ISources Tests/activations.mm Sources/History.mm -framework Foundation -lsqlite3 -o .build/activation-test
+.build/activation-test
+```
+
+The offline tests cover the pause boundary, continuous speech, sibilance, a 1.6 database upgrade, blocked attempts, matched requests, stale and cancelled requests, flags, restarts and undo. The test optionally takes a 1.6 database path and works on a temporary copy. All rows added by the test are synthetic.
+
+After building, pass your own 16 kHz mono WAVs to `.build/check ".build/Hey Skydive.app/Contents/Resources" 0 0 clip.wav`. Compare against `NO_PAUSE_CHECK=1` and repeat with `ROOM=1`. Set `TRACE_WAKE=1` to print filter decisions and timings. During normal use, check that a blocked match has no new session, a normal start has a linked entry, and flags can be undone after reopening the window. A live start uses account allowance.

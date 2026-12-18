@@ -15,10 +15,10 @@
     AVCaptureSession *_session;
     std::unique_ptr<Detector> _detector;
     std::vector<float> _samples;
-    void (^_wake)(Listener *, double);
+    void (^_wake)(Listener *, double, WakeMetrics);
 }
 
-- (instancetype)initWithDevice:(AVCaptureDevice *)device wake:(void (^)(Listener *, double))wake {
+- (instancetype)initWithDevice:(AVCaptureDevice *)device wake:(void (^)(Listener *, double, WakeMetrics))wake {
     if ((self = [super init])) {
         _device = device;
         _wake = [wake copy];
@@ -59,7 +59,7 @@
         for (auto option : levels)
             if ([[defaults stringForKey:@"Sensitivity"] isEqualToString:@(option.name)]) tuning = option;
         _detector = std::make_unique<Detector>(NSBundle.mainBundle.resourcePath.fileSystemRepresentation,
-                                               word, tuning);
+                                               word, tuning, [defaults boolForKey:@"IsolateComputer"]);
     } catch (const std::exception &e) {
         self.error = @(e.what());
         return NO;
@@ -134,8 +134,12 @@
         return;
     }
     self.lastBuffer = timestamp;
-    if (_detector->feed(_samples.data(), (int)_samples.size(), (int)format->mSampleRate)) {
-        dispatch_async(dispatch_get_main_queue(), ^{ if (!self.invalidated) self->_wake(self, timestamp); });
+    _detector->feed(_samples.data(), (int)_samples.size(), (int)format->mSampleRate);
+    WakeMetrics metrics = _detector->metrics;
+    if (metrics.decision != WakeDecision::none) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.invalidated) self->_wake(self, timestamp, metrics);
+        });
     }
 }
 @end

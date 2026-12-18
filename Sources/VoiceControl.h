@@ -67,7 +67,7 @@ struct WakeRequest {
 @interface VoiceControl : NSObject
 @property (nonatomic, readonly) BOOL pending;
 @property (nonatomic, readonly) NSString *result;
-- (void)beginWhile:(BOOL (^)(void))valid completion:(void (^)(void))completion;
+- (void)beginWhile:(BOOL (^)(void))valid submitted:(void (^)(void))submitted completion:(void (^)(void))completion;
 - (BOOL)stopListeningWhile:(BOOL (^)(void))valid;
 - (void)cancel;
 - (MicState)readState;

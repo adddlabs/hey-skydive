@@ -13,6 +13,8 @@ clang++ -std=c++17 -fobjc-arc Tests/usage.mm -framework Foundation -framework Se
 .build/usage-test
 clang++ -std=c++17 -fobjc-arc -ISources Tests/history.mm Sources/History.mm -framework Foundation -lsqlite3 -o .build/history-test
 .build/history-test
+clang++ -std=c++17 -fobjc-arc -ISources Tests/activations.mm Sources/History.mm -framework Foundation -lsqlite3 -o .build/activation-test
+.build/activation-test
 [[ -x .build/check && .build/check -nt Sources/Detector.hpp && .build/check -nt Tests/check.cpp ]] || ./build.sh
 clang++ -std=c++17 -fobjc-arc -ISources Tests/voice.mm -framework Cocoa -framework CoreAudio -o .build/voice-test
 .build/voice-test

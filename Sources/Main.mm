@@ -78,6 +78,7 @@ static void askForAccessibility() {
     MicState _displayed;
     UsageTracker _usage;
     History _history;
+    sqlite3_int64 _activeEvent;
     HistoryWindow *_historyWindow;
     NSMenuItem *_lastLine, *_historyLine;
     NSMenuItem *_weekLine, *_shortLine, *_sessionLine, *_updatedLine, *_refreshLine;
@@ -90,7 +91,7 @@ static void askForAccessibility() {
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
-    [prefs() registerDefaults:@{@"WakeWord": @(words[0].name), @"Sensitivity": @(levels[0].name)}];
+    [prefs() registerDefaults:@{@"IsolateComputer": @YES, @"WakeWord": @(words[0].name), @"Sensitivity": @(levels[0].name)}];
     NSURL *support = [NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory
         inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];
     NSURL *folder = [support URLByAppendingPathComponent:@"Hey Skydive" isDirectory:YES];
@@ -152,6 +153,10 @@ static void askForAccessibility() {
 }
 
 - (void)stop {
+    if (_activeEvent) {
+        _history.outcome(_activeEvent, @"Cancelled", true);
+        _activeEvent = 0;
+    }
     [_voice cancel];
     Listener *old = _listener;
     [old invalidate];
@@ -415,8 +420,8 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     if (!_listener) {
         __weak App *weakSelf = self;
         _started = now();
-        Listener *listener = [[Listener alloc] initWithDevice:device wake:^(Listener *source, double timestamp){
-            [weakSelf trigger:source detectedAt:timestamp];
+        Listener *listener = [[Listener alloc] initWithDevice:device wake:^(Listener *source, double timestamp, WakeMetrics metrics){
+            [weakSelf trigger:source detectedAt:timestamp metrics:metrics];
         }];
         _listener = listener;
         dispatch_async(_sessions, ^{ [listener start]; });
@@ -431,13 +436,37 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
         listening:YES];
 }
 
-- (void)trigger:(Listener *)source detectedAt:(double)timestamp {
+- (void)trigger:(Listener *)source detectedAt:(double)timestamp metrics:(WakeMetrics)metrics {
     if (!source || source.monitoringSpeech || source != _listener || _asleep || _locked || _inactive || [prefs() boolForKey:@"Paused"]) return;
-    if (_voice.pending || (_lastTrigger && now() - _lastTrigger < 2.0)) return;
+    bool test = metrics.decision == WakeDecision::none;
+    WakeEvent event;
+    event.detected = NSDate.date.timeIntervalSince1970 - (now() - timestamp);
+    event.metrics = metrics;
+    event.source = test ? @"Test button" : @"Wake word";
+    event.phrase = test ? nil : [prefs() stringForKey:@"WakeWord"];
+    event.mic = source.device.localizedName;
+    event.sensitivity = test ? nil : [prefs() stringForKey:@"Sensitivity"];
+    switch (metrics.decision) {
+        case WakeDecision::ongoing: event.outcome = @"Blocked · no trailing pause"; break;
+        case WakeDecision::noBreak: event.outcome = @"Blocked · continuous speech"; break;
+        case WakeDecision::sibilant: event.outcome = @"Blocked · possible plural"; break;
+        case WakeDecision::missing: event.outcome = @"Blocked · unclear audio"; break;
+        default: break;
+    }
     const Activation activation{timestamp};
-    if (!activation.eligible(now(), source.lastBuffer, source == _listener,
+    if (!event.outcome && (_voice.pending || (_lastTrigger && now() - _lastTrigger < 2.0)))
+        event.outcome = @"Ignored · repeat";
+    if (!event.outcome && !activation.eligible(now(), source.lastBuffer, source == _listener,
                              !unlockedConsole(), !source.error && source.device.connected,
-                             AXIsProcessTrusted(), chatOpen(), [_voice readState])) return;
+                             AXIsProcessTrusted(), chatOpen(), [_voice readState]))
+        event.outcome = @"Ignored · unavailable";
+    if (event.outcome) {
+        _history.recordEvent(event);
+        if (_historyWindow.window.visible) [_historyWindow update:_history];
+        return;
+    }
+    event.outcome = @"Checking voice";
+    _activeEvent = _history.recordEvent(event);
     _lastTrigger = now();
     [self indicate:MicState::unknown];
     __weak App *weakSelf = self;
@@ -448,9 +477,15 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
                !source.error && source.device.connected && now()-source.lastBuffer < 1 &&
                [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] == AVAuthorizationStatusAuthorized &&
                AXIsProcessTrusted() && chatOpen();
+    } submitted:^{
+        App *app = weakSelf;
+        if (app) app->_history.submitted(app->_activeEvent, now());
     } completion:^{
         App *app = weakSelf;
         if (!app) return;
+        NSString *result = app->_voice.result;
+        app->_history.outcome(app->_activeEvent, result, ![result isEqual:@"Voice is on"]);
+        app->_activeEvent = 0;
         if (app->_diagnostics) [prefs() setObject:app->_voice.result forKey:@"VoiceResult"];
         [app refresh];
     }];
@@ -503,6 +538,12 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     NSMenu *phrases = [NSMenu new];
     [self item:@"Wake Word" inMenu:menu action:NULL].submenu = phrases;
     for (auto word : words) [self addOption:@(word.name) key:@"WakeWord" to:phrases];
+    if ([[prefs() stringForKey:@"WakeWord"] isEqual:@"Computer"]) {
+        NSMenuItem *isolate = [self item:@"Require a pause around “Computer”"
+                                 inMenu:menu action:@selector(toggleIsolation:)];
+        isolate.state = [prefs() boolForKey:@"IsolateComputer"] ? NSControlStateValueOn : NSControlStateValueOff;
+        isolate.toolTip = @"Reduces starts during conversation. Say Computer on its own, then wait for green.";
+    }
     NSMenu *sensitivity = [NSMenu new];
     [self item:@"Sensitivity" inMenu:menu action:NULL].submenu = sensitivity;
     for (auto level : levels) [self addOption:@(level.name) key:@"Sensitivity" to:sensitivity];
@@ -542,6 +583,12 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     [self refresh];
 }
 
+- (void)toggleIsolation:(id)sender {
+    [prefs() setBool:![prefs() boolForKey:@"IsolateComputer"] forKey:@"IsolateComputer"];
+    if (!_listener.monitoringSpeech) [self stop];
+    [self refresh];
+}
+
 - (void)selectInput:(NSMenuItem *)sender {
     [prefs() setObject:sender.representedObject forKey:@"Input"];
     [self refresh];
@@ -551,7 +598,7 @@ static NSString *windowLabel(NSString *name, UsageWindow window) {
     Listener *source = _listener;
     double timestamp = now();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        [self trigger:source detectedAt:timestamp];
+        [self trigger:source detectedAt:timestamp metrics:WakeMetrics{}];
     });
 }
 
